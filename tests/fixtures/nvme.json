@@ -1,0 +1,33 @@
+{
+  "json_format_version": [1, 0],
+  "smartctl": {"version": [7, 5], "exit_status": 0},
+  "device": {"name": "/dev/nvme0", "info_name": "/dev/nvme0", "type": "nvme", "protocol": "NVMe"},
+  "model_name": "Samsung SSD 980 PRO 1TB",
+  "serial_number": "S5GXNX0000000",
+  "firmware_version": "5B2QGXA7",
+  "nvme_total_capacity": 1000204886016,
+  "smart_support": {"available": true, "enabled": true},
+  "smart_status": {"passed": true, "nvme": {"value": 0}},
+  "nvme_smart_health_information_log": {
+    "critical_warning": 0,
+    "temperature": 41,
+    "available_spare": 100,
+    "available_spare_threshold": 10,
+    "percentage_used": 3,
+    "data_units_read": 21500000,
+    "data_units_written": 19800000,
+    "power_cycles": 870,
+    "power_on_hours": 4321,
+    "unsafe_shutdowns": 42,
+    "media_errors": 0,
+    "num_err_log_entries": 0
+  },
+  "nvme_self_test_log": {
+    "current_self_test_operation": {"value": 1, "string": "Short self-test in progress"},
+    "current_self_test_completion_percent": 40,
+    "table": [
+      {"self_test_code": {"value": 1, "string": "Short"},
+       "self_test_result": {"value": 0, "string": "Completed without error"}, "power_on_hours": 4300}
+    ]
+  }
+}
