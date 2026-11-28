@@ -61,6 +61,23 @@ impl Error {
     }
 }
 
+/// Modes essayés, dans l'ordre, pour un disque USB dont le mode automatique ne donne
+/// aucune donnée SMART : traduction SAT (la plupart des boîtiers et des disques USB
+/// natifs, comme les Toshiba Canvio), puis les ponts USB connus de smartmontools.
+pub const USB_FALLBACK_TYPES: [&str; 6] = ["sat", "sat,12", "usbjmicron", "usbcypress", "usbsunplus", "usbprolific"];
+
+/// La lecture a donné des données de santé exploitables.
+pub fn has_smart_data(d: &Disk) -> bool {
+    d.smart_passed.is_some() || !d.attributes.is_empty() || d.nvme.is_some()
+}
+
+/// Appareil vu à travers l'USB (mode automatique « scsi » ou pont signalé inconnu).
+fn usb_like(dev: &DeviceRef) -> bool {
+    dev.dev_type.is_empty()
+        || dev.dev_type == "scsi"
+        || dev.open_error.as_deref().is_some_and(|e| e.to_ascii_lowercase().contains("usb"))
+}
+
 /// Type d'auto-test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TestKind {
@@ -102,18 +119,45 @@ impl Smartctl {
         Ok(parse_scan(&json))
     }
 
-    /// Lecture complète d'un appareil (`-x` : informations, attributs, journaux).
+    /// Lecture complète d'un appareil (`-x` : informations, attributs, journaux). Pour un
+    /// disque USB sans données SMART en mode automatique, les modes de
+    /// `USB_FALLBACK_TYPES` sont essayés ; le premier qui répond est gardé (le type
+    /// retenu est dans `disk.device`, utilisé ensuite pour les auto-tests).
     pub fn read(&self, dev: &DeviceRef) -> Result<Disk, Error> {
-        let json = self.run_json(&["-x", "-d", &dev.dev_type, &dev.name])?;
+        let first = self.read_as(dev, &dev.dev_type);
+        match &first {
+            Ok(d) if has_smart_data(d) => return first,
+            Err(Error::NeedsAdmin) => return first,
+            _ if !usb_like(dev) => return first,
+            _ => {}
+        }
+        for t in USB_FALLBACK_TYPES {
+            if let Ok(mut d) = self.read_as(dev, t) {
+                if has_smart_data(&d) {
+                    log::info!("{} lu en mode {t}", dev.name);
+                    let mut found = dev.clone();
+                    found.dev_type = t.to_string();
+                    found.open_error = None;
+                    d.device = Some(found);
+                    return Ok(d);
+                }
+            }
+        }
+        first
+    }
+
+    fn read_as(&self, dev: &DeviceRef, dev_type: &str) -> Result<Disk, Error> {
+        let dev_type = if dev_type.is_empty() { "auto" } else { dev_type };
+        let json = self.run_json(&["-x", "-d", dev_type, &dev.name])?;
         let mut disk = parse_disk(&json);
         let status = disk.exit_status.unwrap_or(0);
         if status & (exit::COMMAND_LINE | exit::OPEN_FAILED) != 0 && disk.model.is_none() {
             let text = disk.messages.iter().map(|m| m.text.clone()).collect::<Vec<_>>().join(" ");
             return Err(if looks_like_permission(&text) { Error::NeedsAdmin } else { Error::Open(text) });
         }
-        if disk.device.is_none() {
-            disk.device = Some(dev.clone());
-        }
+        let mut used = dev.clone();
+        used.dev_type = dev_type.to_string();
+        disk.device = Some(used);
         Ok(disk)
     }
 
@@ -198,6 +242,22 @@ fn find_in_system() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn usb_devices_get_fallback_modes() {
+        let dev = |t: &str, e: Option<&str>| DeviceRef {
+            name: "/dev/sdb".into(),
+            dev_type: t.into(),
+            protocol: "SCSI".into(),
+            open_error: e.map(Into::into),
+        };
+        assert!(usb_like(&dev("scsi", None)));
+        assert!(usb_like(&dev("", None)));
+        assert!(usb_like(&dev("sat", Some("Unknown USB bridge [0x0480:0xa202]"))));
+        assert!(!usb_like(&dev("nvme", None)));
+        assert!(!usb_like(&dev("sat", None)));
+        assert!(!has_smart_data(&Disk::default()));
+    }
 
     #[test]
     fn permission_messages_are_recognized() {
