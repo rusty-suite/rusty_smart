@@ -108,8 +108,13 @@ fn read_all(data_dir: PathBuf) -> Refresh {
         .map(|dev| {
             let result = match &dev.open_error {
                 Some(e) if crate::smartctl::looks_like_permission(e) => Err(Error::NeedsAdmin),
-                Some(e) => Err(Error::Open(e.clone())),
-                None => sc.read(&dev),
+                // Pont USB non reconnu : la lecture essaie elle-même les modes USB connus.
+                _ => sc.read(&dev),
+            };
+            // Le mode qui a fonctionné sert ensuite aux auto-tests.
+            let dev = match &result {
+                Ok(d) => d.device.clone().unwrap_or(dev),
+                Err(_) => dev,
             };
             Entry { dev, result }
         })

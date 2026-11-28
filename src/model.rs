@@ -88,6 +88,8 @@ pub struct Disk {
     pub serial: Option<String>,
     pub firmware: Option<String>,
     pub capacity_bytes: Option<u64>,
+    /// Nombre de secteurs logiques adressables (`user_capacity.blocks`).
+    pub total_sectors: Option<u64>,
     /// Vitesse de rotation (tr/min) ; `Some(0)` = SSD.
     pub rotation_rpm: Option<u64>,
     pub form_factor: Option<String>,
@@ -182,6 +184,7 @@ pub fn parse_disk(json: &Value) -> Disk {
         serial: s(json, &["serial_number"]),
         firmware: s(json, &["firmware_version"]).or_else(|| s(json, &["scsi_revision"])),
         capacity_bytes: u(json, &["user_capacity", "bytes"]).or_else(|| u(json, &["nvme_total_capacity"])),
+        total_sectors: u(json, &["user_capacity", "blocks"]),
         rotation_rpm: u(json, &["rotation_rate"]),
         form_factor: s(json, &["form_factor", "name"]),
         interface_speed: s(json, &["interface_speed", "current", "string"]),

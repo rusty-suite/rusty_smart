@@ -47,6 +47,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             info_row(ui, &lang.t("details.serial"), &opt(disk.serial.clone()));
             info_row(ui, &lang.t("details.firmware"), &opt(disk.firmware.clone()));
             info_row(ui, &lang.t("details.capacity"), &opt(disk.capacity_bytes.map(human_bytes)));
+            if let Some((ok, total, _)) = crate::report::sectors(&disk) {
+                let (ok, total) = (crate::report::grouped(ok), crate::report::grouped(total));
+                let text = lang.tf("details.sectors_value", &[("healthy", &ok), ("total", &total)]);
+                info_row(ui, &lang.t("details.sectors"), &text);
+            }
             info_row(ui, &lang.t("details.kind"), &kind_text(&lang, &disk));
             if let Some(f) = &disk.form_factor {
                 info_row(ui, &lang.t("details.form_factor"), f);
