@@ -1,0 +1,23 @@
+# Changelog
+
+Toutes les modifications notables de ce projet sont documentées ici.
+
+Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/)
+et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) :
+`MAJEUR.MINEUR.CORRECTIF`, tags Git `vX.Y.Z` identiques à la version de `Cargo.toml`.
+
+## [Non publié]
+
+## [0.1.0] - 2026-11-28
+
+### Ajouté
+- Première version : état SMART de tous les disques (SATA, NVMe, USB selon le boîtier)
+  avec smartctl 7.5 intégré sous Windows et celui du système sous Linux.
+- Vue d'ensemble avec verdict (bon, à surveiller, critique, inconnu) et raisons lisibles.
+- Détails : identité, usage, santé NVMe, attributs ATA aux noms traduits.
+- Auto-tests court et long, avancement relu automatiquement.
+- Rapport Markdown ou JSON, copie ; numéro de série exclu par défaut.
+- Relance avec les droits administrateur (Windows) ou root (Linux) quand ils manquent.
+- Mode démonstration `--demo <dossier>` sur des sorties JSON enregistrées.
+- Interface Rusty Suite (rusty_kit v0.3.1), 7 langues, mise à jour intégrée vérifiée
+  (SHA-256) avec retour arrière, instance unique, programme portable.
