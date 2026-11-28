@@ -6,6 +6,9 @@
 
 use std::process::Command;
 
+/// Argument ajouté à la relance avec droits élevés (voir `main`).
+pub const ELEVATED_ARG: &str = "--elevated";
+
 /// `true` si le programme a déjà les droits nécessaires.
 pub fn is_elevated() -> bool {
     #[cfg(windows)]
@@ -42,7 +45,12 @@ pub fn relaunch_elevated() -> Result<(), String> {
         // Apostrophes doublées : chemin sûr dans une chaîne PowerShell entre apostrophes.
         let path = exe.display().to_string().replace('\'', "''");
         let status = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &format!("Start-Process -FilePath '{path}' -Verb RunAs")])
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                &format!("Start-Process -FilePath '{path}' -ArgumentList '{ELEVATED_ARG}' -Verb RunAs"),
+            ])
             .creation_flags(CREATE_NO_WINDOW)
             .status()
             .map_err(|e| e.to_string())?;
@@ -59,6 +67,6 @@ pub fn relaunch_elevated() -> Result<(), String> {
                 cmd.arg(format!("{var}={v}"));
             }
         }
-        cmd.arg(exe).spawn().map(|_| ()).map_err(|e| e.to_string())
+        cmd.arg(exe).arg(ELEVATED_ARG).spawn().map(|_| ()).map_err(|e| e.to_string())
     }
 }
