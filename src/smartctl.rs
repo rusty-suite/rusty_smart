@@ -34,6 +34,8 @@ pub enum Error {
     /// smartctl introuvable (Linux sans le paquet smartmontools).
     NotFound,
     /// Extraction du binaire intégré impossible (dossier non inscriptible…).
+    /// Windows seulement : sous Linux, smartctl vient du système.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Extract(String),
     /// Lancement impossible.
     Spawn(String),
