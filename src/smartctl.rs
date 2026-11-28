@@ -158,11 +158,14 @@ impl Smartctl {
 }
 
 /// Messages de smartctl indiquant un manque de droits (Windows et Linux).
-fn looks_like_permission(text: &str) -> bool {
+/// Sous Windows, smartctl signale `Open failed, Error=5` (ERROR_ACCESS_DENIED).
+pub fn looks_like_permission(text: &str) -> bool {
     let t = text.to_ascii_lowercase();
-    ["permission denied", "access is denied", "operation not permitted", "administrator", "root"]
-        .iter()
-        .any(|k| t.contains(k))
+    let denied_code = t.match_indices("error=5").any(|(i, m)| !t[i + m.len()..].starts_with(|c: char| c.is_ascii_digit()));
+    denied_code
+        || ["permission denied", "access is denied", "operation not permitted", "administrator", "root"]
+            .iter()
+            .any(|k| t.contains(k))
 }
 
 #[cfg(windows)]
@@ -200,6 +203,8 @@ mod tests {
     fn permission_messages_are_recognized() {
         assert!(looks_like_permission("Smartctl open device: /dev/sda failed: Permission denied"));
         assert!(looks_like_permission("/dev/sda: Access is denied."));
+        assert!(looks_like_permission(r"\\.\PhysicalDrive0: Open failed, Error=5"));
+        assert!(!looks_like_permission(r"\\.\PhysicalDrive0: Open failed, Error=50"));
         assert!(!looks_like_permission("Unknown USB bridge [0x152d:0x0578]"));
     }
 
