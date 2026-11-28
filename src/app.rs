@@ -107,9 +107,7 @@ fn read_all(data_dir: PathBuf) -> Refresh {
         .into_iter()
         .map(|dev| {
             let result = match &dev.open_error {
-                Some(e) if e.to_ascii_lowercase().contains("denied") || e.to_ascii_lowercase().contains("permission") => {
-                    Err(Error::NeedsAdmin)
-                }
+                Some(e) if crate::smartctl::looks_like_permission(e) => Err(Error::NeedsAdmin),
                 Some(e) => Err(Error::Open(e.clone())),
                 None => sc.read(&dev),
             };
