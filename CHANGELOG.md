@@ -8,6 +8,16 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.1.1] - 2026-11-28
+
+### Ajouté
+- Vue d'ensemble et détails : nombre de secteurs sains sur le total (disques ATA) et
+  réserve disponible (SSD NVMe).
+
+### Corrigé
+- Disques USB sans données SMART en mode automatique (par exemple Toshiba MQ01UBD100) :
+  les modes SAT et les ponts USB connus sont essayés, le premier qui répond est gardé.
+
 ## [0.1.0] - 2026-11-28
 
 ### Ajouté

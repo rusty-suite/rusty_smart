@@ -47,6 +47,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 if let Some(t) = disk.temperature_c {
                     facts.push(app.lang.tf("overview.temperature", &[("value", &t.to_string())]));
                 }
+                // Secteurs sains sur le total (disques ATA) ou réserve (SSD NVMe).
+                if let Some((ok, total, bad)) = crate::report::sectors(disk) {
+                    let (ok, total, bad_s) = (crate::report::grouped(ok), crate::report::grouped(total), crate::report::grouped(bad));
+                    let args = [("healthy", ok.as_str()), ("total", total.as_str()), ("bad", bad_s.as_str())];
+                    facts.push(app.lang.tf(if bad > 0 { "overview.sectors_bad" } else { "overview.sectors" }, &args));
+                } else if let Some(n) = &disk.nvme {
+                    if let (Some(v), Some(t)) = (n.available_spare, n.available_spare_threshold) {
+                        facts.push(app.lang.tf("overview.spare", &[("value", &v.to_string()), ("threshold", &t.to_string())]));
+                    }
+                }
                 if let Some(h) = disk.power_on_hours {
                     facts.push(app.lang.tf("overview.power_on", &[("hours", &h.to_string()), ("years", &format!("{:.1}", h as f64 / 8766.0))]));
                 }

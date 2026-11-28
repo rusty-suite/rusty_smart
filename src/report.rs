@@ -27,6 +27,36 @@ pub fn human_bytes(bytes: u64) -> String {
     if unit == 0 { format!("{bytes} B") } else { format!("{v:.1} {}", UNITS[unit]) }
 }
 
+/// Secteurs : (sains, total, défectueux). Défectueux = réalloués (attribut 5), en attente
+/// (197) et incorrigibles (198). Disques ATA seulement : un SSD NVMe n'expose pas ses
+/// secteurs, mais un pourcentage de réserve.
+pub fn sectors(d: &Disk) -> Option<(u64, u64, u64)> {
+    let total = d.total_sectors.filter(|t| *t > 0)?;
+    if d.is_nvme() {
+        return None;
+    }
+    let bad: u64 = [5u32, 197, 198]
+        .iter()
+        .filter_map(|id| d.attribute(*id))
+        .filter_map(|a| a.raw)
+        .map(|v| v.max(0) as u64)
+        .sum();
+    Some((total.saturating_sub(bad), total, bad))
+}
+
+/// Nombre avec séparateur de milliers (espace fine insécable).
+pub fn grouped(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push('\u{202F}');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Texte d'une raison du bilan dans la langue active.
 pub fn reason_text(lang: &Lang, r: &crate::health::Reason) -> String {
     let args: Vec<(&str, &str)> = r.args.iter().map(|(k, v)| (*k, v.as_str())).collect();
@@ -143,6 +173,14 @@ mod tests {
     fn disk() -> Disk {
         let path = format!("{}/tests/fixtures/ata_hdd.json", env!("CARGO_MANIFEST_DIR"));
         parse_disk(&serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap())
+    }
+
+    #[test]
+    fn sectors_count_bad_ones() {
+        let d = disk();
+        assert_eq!(sectors(&d), Some((3_907_029_160, 3_907_029_168, 8)));
+        assert_eq!(grouped(3_907_029_168), "3\u{202F}907\u{202F}029\u{202F}168");
+        assert_eq!(grouped(512), "512");
     }
 
     #[test]
