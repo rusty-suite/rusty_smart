@@ -131,6 +131,7 @@ pub struct App {
     pub zones: ui_kit::Zones,
     pub show_language: bool,
     pub show_about: bool,
+    pub show_settings: bool,
     pub show_update: bool,
     pub online: Option<bool>,
     net_rx: Option<Receiver<bool>>,
@@ -183,6 +184,7 @@ impl App {
             zones: ui_kit::Zones::default(),
             show_language: false,
             show_about: false,
+            show_settings: false,
             show_update: false,
             online: None,
             net_rx: Some(rusty_core::net::check_in_background(user_agent())),
@@ -421,6 +423,33 @@ impl App {
             info.description = format!("{}\nsmartctl {} (smartmontools, GPL v2+)", info.description, self.smartctl_version);
         }
         ui_kit::about_window(ctx, &mut self.show_about, &tr, &info, LICENSE, REPOSITORY, AUTHORS);
+        // Fenêtre Paramètres (rouage) : réglage « Rechercher les mises à jour », enregistré
+        // avec les autres paramètres et lu au démarrage (voir `check_updates`).
+        let mut show_settings = self.show_settings;
+        let mut check_updates = self.settings.common.check_updates;
+        ui_kit::dialog(
+            ctx,
+            "settings",
+            ui_kit::icons::GEAR,
+            &lang.t("kit.settings"),
+            &mut show_settings,
+            |ui| {
+                ui_kit::update_toggle_row(
+                    ui,
+                    &mut check_updates,
+                    &lang.t("kit.check_updates"),
+                    &lang.t("kit.check_updates_help"),
+                    &lang.t("kit.update_on"),
+                    &lang.t("kit.update_off"),
+                );
+            },
+            |_| {},
+        );
+        self.show_settings = show_settings;
+        if check_updates != self.settings.common.check_updates {
+            self.settings.common.check_updates = check_updates;
+            self.save_settings();
+        }
         if let Some(v) = self.update.as_ref().map(|r| r.version.clone()) {
             let installing = self.install_rx.is_some();
             if ui_kit::update_window(ctx, &mut self.show_update, &tr, &v, installing) == ui_kit::UpdateChoice::Install && !installing {
@@ -494,7 +523,8 @@ impl eframe::App for App {
             self.start_refresh(now);
         }
         match action {
-            ui_kit::ChromeAction::Settings | ui_kit::ChromeAction::About => self.show_about = true,
+            ui_kit::ChromeAction::Settings => self.show_settings = true,
+            ui_kit::ChromeAction::About => self.show_about = true,
             ui_kit::ChromeAction::Language => self.show_language = true,
             ui_kit::ChromeAction::Update => self.show_update = true,
             ui_kit::ChromeAction::None => {}
