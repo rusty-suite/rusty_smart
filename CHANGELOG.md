@@ -14,7 +14,12 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 - Police Inter intégrée pour le PDF.
 
 ### Modifié
+- Kit rusty_kit v0.5.0 : vérification des mises à jour sans API GitHub, une fois par 24 h au plus, et bouton « Vérifier maintenant » dans les Paramètres.
+- L'export PDF se fait en tâche de fond, avec un indicateur « en cours » dans la barre d'outils.
 - Les écrans Détails et le rapport Markdown partagent les mêmes lignes d'identité (secteurs, format, interface dans le Markdown).
+
+### Corrigé
+- Le statut final (point vert ou rouge) des chargements courts (lancement d'auto-test, export PDF, vérification des mises à jour) reste visible 1 s.
 
 ## [0.2.0] - 2026-11-29
 
