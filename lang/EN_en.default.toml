@@ -12,6 +12,7 @@ report = "Report"
 
 [toolbar]
 refresh = "Read the disks again (F5)"
+export_pdf = "Export the report as PDF (Ctrl+E)"
 
 [overview]
 intro = "Health of each disk read from its SMART data. Open a disk for every detail."
@@ -149,6 +150,10 @@ yes = "Yes"
 no = "No"
 export_md = "Export Markdown"
 export_json = "Export JSON"
+export_pdf = "Export PDF"
+page = "Page {n} / {total}"
+pdf_include_serial = "Include the serial number"
+pdf_include_serial_help = "Handy for your own records; remove it before sharing the report."
 copy = "Copy"
 copied = "Report copied"
 saved = "Report saved"

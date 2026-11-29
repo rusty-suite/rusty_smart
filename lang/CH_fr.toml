@@ -12,6 +12,7 @@ report = "Rapport"
 
 [toolbar]
 refresh = "Relire les disques (F5)"
+export_pdf = "Exporter le rapport en PDF (Ctrl+E)"
 
 [overview]
 intro = "Santé de chaque disque d'après ses données SMART. Ouvrez un disque pour tout voir."
@@ -149,6 +150,10 @@ yes = "Oui"
 no = "Non"
 export_md = "Exporter en Markdown"
 export_json = "Exporter en JSON"
+export_pdf = "Exporter en PDF"
+page = "Page {n} / {total}"
+pdf_include_serial = "Inclure le numéro de série"
+pdf_include_serial_help = "Utile pour vos archives ; décochez avant de partager le rapport."
 copy = "Copier"
 copied = "Rapport copié"
 saved = "Rapport enregistré"

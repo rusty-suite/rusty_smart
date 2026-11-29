@@ -5,7 +5,7 @@ use crate::lang::{self, Lang};
 use crate::model::{DeviceRef, Disk};
 use crate::smartctl::{Error, Smartctl, TestKind};
 use rusty_core::settings::CommonSettings;
-use rusty_core::update::{self, Release};
+use rusty_core::update::{self, Release, UpdateStatus};
 use rusty_ui::rusty_logo::{Logo, LogoAnim};
 use rusty_ui::{self as ui_kit, Tone};
 use std::path::PathBuf;
@@ -26,13 +26,27 @@ pub fn user_agent() -> String {
     format!("{APP_ID}/{VERSION}")
 }
 
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     #[serde(default)]
     pub common: CommonSettings,
     /// Inclure le numéro de série dans les rapports (désactivé par défaut).
     #[serde(default)]
     pub include_serial: bool,
+    /// Inclure le numéro de série dans le PDF (activé par défaut : contrairement au
+    /// Markdown ou au JSON, le PDF est d'abord destiné à l'utilisateur lui-même).
+    #[serde(default = "default_true")]
+    pub pdf_include_serial: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { common: CommonSettings::default(), include_serial: false, pdf_include_serial: true }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,7 +151,19 @@ pub struct App {
     net_rx: Option<Receiver<bool>>,
     lang_rx: Option<Receiver<Result<usize, String>>>,
     pub update: Option<Release>,
-    update_rx: Option<Receiver<Result<Option<Release>, String>>>,
+    update_rx: Option<Receiver<UpdateStatus>>,
+    /// « Vérifier maintenant » en cours (Paramètres).
+    check_now_rx: Option<Receiver<UpdateStatus>>,
+    /// Dernier résultat de la vérification manuelle (clé de langue du kit), affiché dans Paramètres.
+    update_note: Option<&'static str>,
+    /// Export PDF en tâche de fond : chemin enregistré ou message d'erreur.
+    export_rx: Option<Receiver<Result<PathBuf, String>>>,
+    /// Logo temporaire de la barre d'outils pour les tâches sans rapport avec la lecture des
+    /// disques (lancement d'auto-test, export PDF, vérification des mises à jour) : « en
+    /// cours », puis point vert ou rouge visible `FINAL_HOLD_SECS` (charte, 04).
+    pub activity: Logo,
+    /// Horloge de l'interface au début de l'image courante (secondes).
+    now: f64,
     pub install_rx: Option<Receiver<Result<(), String>>>,
     args_rx: Receiver<Vec<String>>,
 
@@ -191,6 +217,11 @@ impl App {
             lang_rx: None,
             update: None,
             update_rx: None,
+            check_now_rx: None,
+            update_note: None,
+            export_rx: None,
+            activity: Logo::new(LogoAnim::Scan),
+            now: 0.0,
             install_rx: None,
             args_rx,
             section: Section::Overview,
@@ -242,6 +273,54 @@ impl App {
         self.entries.get(self.selected).and_then(|e| e.result.as_ref().ok())
     }
 
+    /// Disques inclus dans l'export PDF : le disque choisi dans Détails et Auto-tests,
+    /// tous les disques lisibles dans la Vue d'ensemble et le Rapport.
+    pub fn pdf_targets(&self) -> Vec<Disk> {
+        match self.section {
+            Section::Details | Section::SelfTest => self.selected_disk().cloned().into_iter().collect(),
+            Section::Overview | Section::Report => self.entries.iter().filter_map(|e| e.result.as_ref().ok().cloned()).collect(),
+        }
+    }
+
+    /// Demande un emplacement puis écrit le rapport PDF (lecture seule côté disque : seul
+    /// le fichier choisi par l'utilisateur est écrit).
+    pub fn export_pdf(&mut self) {
+        let disks = self.pdf_targets();
+        if disks.is_empty() {
+            return;
+        }
+        let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let opts = crate::report::Options { include_serial: self.settings.pdf_include_serial };
+        // L'emplacement est demandé d'abord ; la mise en page et l'écriture se font en tâche
+        // de fond pour qu'un « en cours » reste visible.
+        let Some(path) = rfd::FileDialog::new().set_file_name(crate::pdf::file_name(&disks, &date)).add_filter("PDF", &["pdf"]).save_file() else { return };
+        let (lang, smartctl_version) = (self.lang.clone(), self.smartctl_version.clone());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = crate::pdf::render(&lang, &disks, opts, &date, &smartctl_version, VERSION)
+                .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
+                .map(|()| path);
+            let _ = tx.send(result);
+        });
+        self.export_rx = Some(rx);
+        self.activity.start(self.now);
+    }
+
+    /// Boîte « Enregistrer sous » puis écriture ; le résultat s'affiche en notification.
+    pub fn save_file(&mut self, name: &str, filter: &str, ext: &str, content: &[u8]) {
+        let Some(path) = rfd::FileDialog::new().set_file_name(name).add_filter(filter, &[ext]).save_file() else { return };
+        match std::fs::write(&path, content) {
+            Ok(()) => {
+                let title = self.lang.t("report.saved");
+                self.toasts.push(Tone::Success, title, path.display().to_string());
+            }
+            Err(e) => {
+                let title = self.lang.t("report.save_failed");
+                self.toasts.push(Tone::Error, title, e.to_string());
+            }
+        }
+    }
+
     /// Un auto-test tourne sur au moins un disque.
     pub fn any_test_running(&self) -> bool {
         self.entries.iter().any(|e| e.result.as_ref().is_ok_and(|d| d.running_test.is_some()))
@@ -262,6 +341,7 @@ impl App {
             let _ = tx.send(sc.start_test(&dev, kind));
         });
         self.test_rx = Some(rx);
+        self.activity.start(self.now);
     }
 
     pub fn relaunch_elevated(&mut self, ctx: &egui::Context) {
@@ -313,6 +393,7 @@ impl App {
         }
         if let Some(result) = self.test_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.test_rx = None;
+            self.activity.finish(result.is_ok(), now);
             match result {
                 Ok(()) => {
                     let title = self.lang.t("selftest.started");
@@ -331,6 +412,57 @@ impl App {
         }
     }
 
+    /// « Vérifier maintenant » : ignore le délai de 24 h, en tâche de fond.
+    fn start_check_now(&mut self) {
+        if self.check_now_rx.is_some() {
+            return;
+        }
+        let dir = self.work_dir.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(update::check_now(&dir, APP_ID, APP_ID, VERSION, &user_agent()));
+        });
+        self.check_now_rx = Some(rx);
+        self.update_note = None;
+        self.activity.start(self.now);
+    }
+
+    /// Résultat d'une vérification. Au démarrage (`manual` faux) tout reste discret ; à la
+    /// demande de l'utilisateur, le résultat est toujours dit.
+    fn apply_update_status(&mut self, status: UpdateStatus, manual: bool) {
+        let ok = !matches!(status, UpdateStatus::Failed(_) | UpdateStatus::RateLimited);
+        if manual {
+            self.activity.finish(ok, self.now);
+        }
+        match status {
+            UpdateStatus::Available(release) => {
+                self.update = Some(release);
+                if manual {
+                    self.show_update = true;
+                }
+            }
+            UpdateStatus::UpToDate => {
+                if manual {
+                    self.update_note = Some("kit.update_up_to_date");
+                }
+            }
+            UpdateStatus::RateLimited => {
+                let title = self.lang.t("kit.update_rate_limited");
+                self.toasts.push(Tone::Info, title, String::new());
+                if manual {
+                    self.update_note = Some("kit.update_rate_limited");
+                }
+            }
+            UpdateStatus::Failed(e) => {
+                log::warn!("Vérification des mises à jour impossible : {e}");
+                if manual {
+                    let title = self.lang.t("kit.update_failed");
+                    self.toasts.push(Tone::Warning, title, e);
+                }
+            }
+        }
+    }
+
     /// Réseau, langues distantes, mise à jour, second lancement.
     fn poll_kit(&mut self, ctx: &egui::Context) {
         if let Some(online) = self.net_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
@@ -345,8 +477,10 @@ impl App {
                 self.lang_rx = Some(rx);
                 if self.settings.common.check_updates {
                     let (tx, rx) = mpsc::channel();
+                    let dir = self.work_dir.clone();
+                    // Au plus une fois par 24 h (réglé par le kit), sans API GitHub.
                     std::thread::spawn(move || {
-                        let _ = tx.send(update::check(APP_ID, APP_ID, VERSION, &user_agent()).map_err(|e| e.to_string()));
+                        let _ = tx.send(update::check_throttled(&dir, APP_ID, APP_ID, VERSION, &user_agent()));
                     });
                     self.update_rx = Some(rx);
                 }
@@ -358,11 +492,27 @@ impl App {
                 self.reload_language(ctx);
             }
         }
-        if let Some(result) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        if let Some(status) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.update_rx = None;
+            self.apply_update_status(status, false);
+        }
+        if let Some(status) = self.check_now_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.check_now_rx = None;
+            self.apply_update_status(status, true);
+        }
+        if let Some(result) = self.export_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.export_rx = None;
+            self.activity.finish(result.is_ok(), self.now);
             match result {
-                Ok(release) => self.update = release,
-                Err(e) => log::warn!("Vérification des mises à jour impossible : {e}"),
+                Ok(path) => {
+                    let title = self.lang.t("report.saved");
+                    self.toasts.push(Tone::Success, title, path.display().to_string());
+                }
+                Err(e) => {
+                    log::warn!("Export PDF impossible : {e}");
+                    let title = self.lang.t("report.save_failed");
+                    self.toasts.push(Tone::Error, title, e);
+                }
             }
         }
         if let Some(result) = self.install_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
@@ -427,6 +577,9 @@ impl App {
         // avec les autres paramètres et lu au démarrage (voir `check_updates`).
         let mut show_settings = self.show_settings;
         let mut check_updates = self.settings.common.check_updates;
+        let mut check_now = false;
+        let checking = self.check_now_rx.is_some();
+        let note = self.update_note.map(|k| lang.t(k));
         ui_kit::dialog(
             ctx,
             "settings",
@@ -442,10 +595,21 @@ impl App {
                     &lang.t("kit.update_on"),
                     &lang.t("kit.update_off"),
                 );
+                ui.horizontal(|ui| {
+                    if ui_kit::button_enabled(ui, !checking, &lang.t("kit.update_check_now"), ui_kit::ButtonKind::Secondary).clicked() {
+                        check_now = true;
+                    }
+                    if let Some(n) = &note {
+                        ui.label(ui_kit::Text::Caption.rich(n).color(ui_kit::tokens::TEXT_SECONDARY));
+                    }
+                });
             },
             |_| {},
         );
         self.show_settings = show_settings;
+        if check_now {
+            self.start_check_now();
+        }
         if check_updates != self.settings.common.check_updates {
             self.settings.common.check_updates = check_updates;
             self.save_settings();
@@ -473,6 +637,7 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let now = ctx.input(|i| i.time);
+        self.now = now;
         self.zones.begin_frame(ctx);
         self.poll_kit(ctx);
         self.poll_work(now);
@@ -503,14 +668,28 @@ impl eframe::App for App {
         let show_select = matches!(self.section, Section::Details | Section::SelfTest) && disk_labels.len() > 1;
         let mut disk_idx = self.selected;
         let mut refresh = false;
+        let mut export = false;
+        let can_export = !self.pdf_targets().is_empty();
+        let export_tip = self.lang.t("toolbar.export_pdf");
         let refresh_tip = self.lang.t("toolbar.refresh");
         let busy = self.busy();
+        let mut activity = self.activity.clone();
+        let activity_visible = activity.showing(now);
         let a = ui_kit::toolbar(ctx, &title, |ui| {
             ui.add_enabled_ui(!busy, |ui| {
                 if ui_kit::icon_button(ui, ui_kit::icons::REFRESH, &refresh_tip).clicked() {
                     refresh = true;
                 }
             });
+            ui.add_enabled_ui(can_export, |ui| {
+                if ui_kit::icon_button(ui, ui_kit::icons::DOWNLOAD, &export_tip).clicked() {
+                    export = true;
+                }
+            });
+            // Statut des tâches courtes : visible pendant le traitement et 1 s après la fin.
+            if activity_visible {
+                ui_kit::rusty_logo::ui::logo(ui, &mut activity, 16.0);
+            }
             if show_select {
                 ui_kit::select(ui, "disk_select", &mut disk_idx, &disk_labels);
             }
@@ -518,7 +697,17 @@ impl eframe::App for App {
         if a != ui_kit::ChromeAction::None {
             action = a;
         }
+        self.activity = activity;
         self.selected = disk_idx;
+        // Ctrl+E (exporter) et Ctrl+P (imprimer = PDF) ; Ctrl+Entrée est l'action principale
+        // de la page Rapport (charte, section 03).
+        let shortcut = ctx.input(|i| {
+            let ctrl = i.modifiers.command;
+            ctrl && (i.key_pressed(egui::Key::E) || i.key_pressed(egui::Key::P) || (self.section == Section::Report && i.key_pressed(egui::Key::Enter)))
+        });
+        if (export || shortcut) && can_export {
+            self.export_pdf();
+        }
         if refresh || ctx.input(|i| i.key_pressed(egui::Key::F5)) {
             self.start_refresh(now);
         }
@@ -540,7 +729,7 @@ impl eframe::App for App {
         self.kit_windows(ctx);
         self.toasts.show(ctx);
         self.zones.end_frame(ctx);
-        if self.busy() || self.any_test_running() {
+        if self.busy() || self.any_test_running() || self.activity.showing(now) {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
     }

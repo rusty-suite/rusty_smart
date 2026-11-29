@@ -12,6 +12,7 @@ report = "Rapporto"
 
 [toolbar]
 refresh = "Rileggere i dischi (F5)"
+export_pdf = "Esporta il rapporto in PDF (Ctrl+E)"
 
 [overview]
 intro = "Stato di ogni disco secondo i suoi dati SMART. Apri un disco per vedere tutti i dettagli."
@@ -149,6 +150,10 @@ yes = "Sì"
 no = "No"
 export_md = "Esporta in Markdown"
 export_json = "Esporta in JSON"
+export_pdf = "Esporta in PDF"
+page = "Pagina {n} / {total}"
+pdf_include_serial = "Includi il numero di serie"
+pdf_include_serial_help = "Utile per il proprio archivio; disattivalo prima di condividere il rapporto."
 copy = "Copia"
 copied = "Rapporto copiato"
 saved = "Rapporto salvato"
