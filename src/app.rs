@@ -26,13 +26,27 @@ pub fn user_agent() -> String {
     format!("{APP_ID}/{VERSION}")
 }
 
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     #[serde(default)]
     pub common: CommonSettings,
     /// Inclure le numéro de série dans les rapports (désactivé par défaut).
     #[serde(default)]
     pub include_serial: bool,
+    /// Inclure le numéro de série dans le PDF (activé par défaut : contrairement au
+    /// Markdown ou au JSON, le PDF est d'abord destiné à l'utilisateur lui-même).
+    #[serde(default = "default_true")]
+    pub pdf_include_serial: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { common: CommonSettings::default(), include_serial: false, pdf_include_serial: true }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -240,6 +254,49 @@ impl App {
     /// Disque choisi, s'il a pu être lu.
     pub fn selected_disk(&self) -> Option<&Disk> {
         self.entries.get(self.selected).and_then(|e| e.result.as_ref().ok())
+    }
+
+    /// Disques inclus dans l'export PDF : le disque choisi dans Détails et Auto-tests,
+    /// tous les disques lisibles dans la Vue d'ensemble et le Rapport.
+    pub fn pdf_targets(&self) -> Vec<Disk> {
+        match self.section {
+            Section::Details | Section::SelfTest => self.selected_disk().cloned().into_iter().collect(),
+            Section::Overview | Section::Report => self.entries.iter().filter_map(|e| e.result.as_ref().ok().cloned()).collect(),
+        }
+    }
+
+    /// Demande un emplacement puis écrit le rapport PDF (lecture seule côté disque : seul
+    /// le fichier choisi par l'utilisateur est écrit).
+    pub fn export_pdf(&mut self) {
+        let disks = self.pdf_targets();
+        if disks.is_empty() {
+            return;
+        }
+        let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let opts = crate::report::Options { include_serial: self.settings.pdf_include_serial };
+        match crate::pdf::render(&self.lang, &disks, opts, &date, &self.smartctl_version, VERSION) {
+            Ok(bytes) => self.save_file(&crate::pdf::file_name(&disks, &date), "PDF", "pdf", &bytes),
+            Err(e) => {
+                log::warn!("Export PDF impossible : {e}");
+                let title = self.lang.t("report.save_failed");
+                self.toasts.push(Tone::Error, title, e);
+            }
+        }
+    }
+
+    /// Boîte « Enregistrer sous » puis écriture ; le résultat s'affiche en notification.
+    pub fn save_file(&mut self, name: &str, filter: &str, ext: &str, content: &[u8]) {
+        let Some(path) = rfd::FileDialog::new().set_file_name(name).add_filter(filter, &[ext]).save_file() else { return };
+        match std::fs::write(&path, content) {
+            Ok(()) => {
+                let title = self.lang.t("report.saved");
+                self.toasts.push(Tone::Success, title, path.display().to_string());
+            }
+            Err(e) => {
+                let title = self.lang.t("report.save_failed");
+                self.toasts.push(Tone::Error, title, e.to_string());
+            }
+        }
     }
 
     /// Un auto-test tourne sur au moins un disque.
@@ -503,12 +560,20 @@ impl eframe::App for App {
         let show_select = matches!(self.section, Section::Details | Section::SelfTest) && disk_labels.len() > 1;
         let mut disk_idx = self.selected;
         let mut refresh = false;
+        let mut export = false;
+        let can_export = !self.pdf_targets().is_empty();
+        let export_tip = self.lang.t("toolbar.export_pdf");
         let refresh_tip = self.lang.t("toolbar.refresh");
         let busy = self.busy();
         let a = ui_kit::toolbar(ctx, &title, |ui| {
             ui.add_enabled_ui(!busy, |ui| {
                 if ui_kit::icon_button(ui, ui_kit::icons::REFRESH, &refresh_tip).clicked() {
                     refresh = true;
+                }
+            });
+            ui.add_enabled_ui(can_export, |ui| {
+                if ui_kit::icon_button(ui, ui_kit::icons::DOWNLOAD, &export_tip).clicked() {
+                    export = true;
                 }
             });
             if show_select {
@@ -519,6 +584,15 @@ impl eframe::App for App {
             action = a;
         }
         self.selected = disk_idx;
+        // Ctrl+E (exporter) et Ctrl+P (imprimer = PDF) ; Ctrl+Entrée est l'action principale
+        // de la page Rapport (charte, section 03).
+        let shortcut = ctx.input(|i| {
+            let ctrl = i.modifiers.command;
+            ctrl && (i.key_pressed(egui::Key::E) || i.key_pressed(egui::Key::P) || (self.section == Section::Report && i.key_pressed(egui::Key::Enter)))
+        });
+        if (export || shortcut) && can_export {
+            self.export_pdf();
+        }
         if refresh || ctx.input(|i| i.key_pressed(egui::Key::F5)) {
             self.start_refresh(now);
         }

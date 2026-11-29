@@ -12,6 +12,7 @@ mod app;
 mod health;
 mod lang;
 mod model;
+mod pdf;
 mod privilege;
 mod report;
 mod smartctl;
