@@ -12,6 +12,7 @@ report = "Bericht"
 
 [toolbar]
 refresh = "Laufwerke neu einlesen (F5)"
+export_pdf = "Bericht als PDF exportieren (Strg+E)"
 
 [overview]
 intro = "Zustand jedes Laufwerks laut seinen SMART-Daten. Öffnen Sie ein Laufwerk für alle Details."
@@ -149,6 +150,10 @@ yes = "Ja"
 no = "Nein"
 export_md = "Als Markdown exportieren"
 export_json = "Als JSON exportieren"
+export_pdf = "Als PDF exportieren"
+page = "Seite {n} / {total}"
+pdf_include_serial = "Seriennummer einschliessen"
+pdf_include_serial_help = "Praktisch für die eigene Ablage; vor dem Weitergeben des Berichts ausschalten."
 copy = "Kopieren"
 copied = "Bericht kopiert"
 saved = "Bericht gespeichert"

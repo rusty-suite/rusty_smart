@@ -3,7 +3,7 @@
 use super::{info_row, level_style, state_banners, verdict};
 use crate::app::App;
 use crate::health::assess;
-use crate::report::{attribute_label, human_bytes, kind_text, reason_text};
+use crate::report::{self, reason_text, Options};
 use rusty_ui::{self as ui_kit, tokens as tk, Text};
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
@@ -19,8 +19,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     };
     let lang = app.lang.clone();
-    let unknown = lang.t("details.unknown");
-    let opt = |v: Option<String>| v.unwrap_or_else(|| unknown.clone());
 
     // ── Bilan ───────────────────────────────────────────────────────────────────
     let a = assess(&disk);
@@ -42,44 +40,21 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.label(Text::Overline.rich(lang.t("details.identity")).color(tk::TEXT_SECONDARY));
     ui_kit::card(ui, |ui| {
         egui::Grid::new("identity").num_columns(2).spacing([tk::SPACE_6, tk::SPACE_2]).show(ui, |ui| {
-            info_row(ui, &lang.t("details.device"), &opt(disk.device.as_ref().map(|d| format!("{} ({}, {})", d.name, d.protocol, d.dev_type))));
-            info_row(ui, &lang.t("details.family"), &opt(disk.model_family.clone()));
-            info_row(ui, &lang.t("details.serial"), &opt(disk.serial.clone()));
-            info_row(ui, &lang.t("details.firmware"), &opt(disk.firmware.clone()));
-            info_row(ui, &lang.t("details.capacity"), &opt(disk.capacity_bytes.map(human_bytes)));
-            if let Some((ok, total, _)) = crate::report::sectors(&disk) {
-                let (ok, total) = (crate::report::grouped(ok), crate::report::grouped(total));
-                let text = lang.tf("details.sectors_value", &[("healthy", &ok), ("total", &total)]);
-                info_row(ui, &lang.t("details.sectors"), &text);
+            // Le numéro de série est toujours affiché ici : l'écran est celui de l'utilisateur.
+            for (k, v) in report::identity_rows(&lang, &disk, Options { include_serial: true }) {
+                info_row(ui, &k, &v);
             }
-            info_row(ui, &lang.t("details.kind"), &kind_text(&lang, &disk));
-            if let Some(f) = &disk.form_factor {
-                info_row(ui, &lang.t("details.form_factor"), f);
-            }
-            if let Some(s) = &disk.interface_speed {
-                info_row(ui, &lang.t("details.interface"), s);
-            }
-            info_row(ui, &lang.t("details.temperature"), &opt(disk.temperature_c.map(|t| format!("{t} °C"))));
-            info_row(ui, &lang.t("details.power_on"), &opt(disk.power_on_hours.map(|h| format!("{h} h"))));
-            info_row(ui, &lang.t("details.power_cycles"), &opt(disk.power_cycles.map(|c| c.to_string())));
         });
     });
 
     // ── NVMe ────────────────────────────────────────────────────────────────────
-    if let Some(n) = &disk.nvme {
+    if disk.nvme.is_some() {
         ui.label(Text::Overline.rich(lang.t("details.nvme_health")).color(tk::TEXT_SECONDARY));
         ui_kit::card(ui, |ui| {
             egui::Grid::new("nvme").num_columns(2).spacing([tk::SPACE_6, tk::SPACE_2]).show(ui, |ui| {
-                info_row(ui, &lang.t("details.wear"), &opt(n.percentage_used.map(|p| format!("{p} %"))));
-                info_row(ui, &lang.t("details.spare"), &opt(n.available_spare.map(|p| {
-                    let th = n.available_spare_threshold.map(|t| format!(" ({} {t} %)", lang.t("details.threshold"))).unwrap_or_default();
-                    format!("{p} %{th}")
-                })));
-                info_row(ui, &lang.t("details.written"), &opt(n.data_units_written.map(|u| human_bytes(u * 512_000))));
-                info_row(ui, &lang.t("details.read"), &opt(n.data_units_read.map(|u| human_bytes(u * 512_000))));
-                info_row(ui, &lang.t("details.media_errors"), &opt(n.media_errors.map(|c| c.to_string())));
-                info_row(ui, &lang.t("details.error_log"), &opt(n.error_log_entries.map(|c| c.to_string())));
-                info_row(ui, &lang.t("details.unsafe_shutdowns"), &opt(n.unsafe_shutdowns.map(|c| c.to_string())));
+                for (k, v) in report::nvme_rows(&lang, &disk) {
+                    info_row(ui, &k, &v);
+                }
             });
         });
     }
@@ -102,10 +77,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         _ => tk::TEXT_PRIMARY,
                     };
                     ui.label(Text::Mono.rich(at.id.to_string()).color(color));
-                    let mut name = attribute_label(&lang, at.id, &at.name);
-                    if !at.when_failed.is_empty() {
-                        name = format!("{name} ({})", lang.t(&format!("attr.failed_{}", if at.when_failed == "now" { "now" } else { "past" })));
-                    }
+                    let name = report::attribute_name_with_status(&lang, at);
                     ui.label(Text::Body.rich(name).color(color)).on_hover_text(&at.name);
                     for v in [at.value, at.worst, at.thresh] {
                         ui.label(Text::Mono.rich(v.map(|v| v.to_string()).unwrap_or_default()).color(color));

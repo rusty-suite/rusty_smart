@@ -64,8 +64,6 @@ pub fn reason_text(lang: &Lang, r: &crate::health::Reason) -> String {
 }
 
 pub fn markdown(lang: &Lang, disks: &[Disk], opts: Options, smartctl_version: &str, app_version: &str) -> String {
-    let unknown = lang.t("details.unknown");
-    let or_unknown = |v: Option<String>| v.unwrap_or_else(|| unknown.clone());
     let mut md = String::new();
     md.push_str(&format!("# {}\n\n", lang.t("report.title")));
     md.push_str(&format!(
@@ -82,23 +80,8 @@ pub fn markdown(lang: &Lang, disks: &[Disk], opts: Options, smartctl_version: &s
         }
         md.push('\n');
         md.push_str(&format!("| {} | {} |\n|---|---|\n", lang.t("report.field"), lang.t("report.value")));
-        let mut row = |k: &str, v: String| md.push_str(&format!("| {} | {} |\n", lang.t(k), v.replace('|', "/")));
-        row("details.device", or_unknown(d.device.as_ref().map(|x| format!("{} ({})", x.name, x.dev_type))));
-        row("details.family", or_unknown(d.model_family.clone()));
-        if opts.include_serial {
-            row("details.serial", or_unknown(d.serial.clone()));
-        }
-        row("details.firmware", or_unknown(d.firmware.clone()));
-        row("details.capacity", or_unknown(d.capacity_bytes.map(human_bytes)));
-        row("details.kind", kind_text(lang, d));
-        row("details.temperature", or_unknown(d.temperature_c.map(|t| format!("{t} °C"))));
-        row("details.power_on", or_unknown(d.power_on_hours.map(|h| format!("{h} h"))));
-        row("details.power_cycles", or_unknown(d.power_cycles.map(|c| c.to_string())));
-        if let Some(n) = &d.nvme {
-            row("details.wear", or_unknown(n.percentage_used.map(|p| format!("{p} %"))));
-            row("details.spare", or_unknown(n.available_spare.map(|p| format!("{p} %"))));
-            row("details.media_errors", or_unknown(n.media_errors.map(|c| c.to_string())));
-            row("details.written", or_unknown(n.data_units_written.map(|u| human_bytes(u * 512_000))));
+        for (k, v) in identity_rows(lang, d, opts).into_iter().chain(nvme_rows(lang, d)) {
+            md.push_str(&format!("| {k} | {} |\n", v.replace('|', "/")));
         }
         md.push('\n');
         if !d.attributes.is_empty() {
@@ -110,7 +93,7 @@ pub fn markdown(lang: &Lang, disks: &[Disk], opts: Options, smartctl_version: &s
                 md.push_str(&format!(
                     "| {} | {} | {} | {} | {} | {} |\n",
                     at.id,
-                    attribute_label(lang, at.id, &at.name),
+                    attribute_name_with_status(lang, at),
                     at.value.map(|v| v.to_string()).unwrap_or_default(),
                     at.worst.map(|v| v.to_string()).unwrap_or_default(),
                     at.thresh.map(|v| v.to_string()).unwrap_or_default(),
@@ -121,6 +104,68 @@ pub fn markdown(lang: &Lang, disks: &[Disk], opts: Options, smartctl_version: &s
         }
     }
     md
+}
+
+/// Lignes « libellé, valeur » d'identité et d'usage d'un disque (écran Détails, Markdown,
+/// PDF). Le numéro de série n'y figure que si `opts.include_serial` est vrai.
+pub fn identity_rows(lang: &Lang, d: &Disk, opts: Options) -> Vec<(String, String)> {
+    let unknown = lang.t("details.unknown");
+    let or_unknown = |v: Option<String>| v.unwrap_or_else(|| unknown.clone());
+    let mut rows = Vec::new();
+    let mut row = |k: &str, v: String| rows.push((lang.t(k), v));
+    row("details.device", or_unknown(d.device.as_ref().map(|x| format!("{} ({}, {})", x.name, x.protocol, x.dev_type))));
+    row("details.family", or_unknown(d.model_family.clone()));
+    if opts.include_serial {
+        row("details.serial", or_unknown(d.serial.clone()));
+    }
+    row("details.firmware", or_unknown(d.firmware.clone()));
+    row("details.capacity", or_unknown(d.capacity_bytes.map(human_bytes)));
+    if let Some((ok, total, _)) = sectors(d) {
+        let (ok, total) = (grouped(ok), grouped(total));
+        row("details.sectors", lang.tf("details.sectors_value", &[("healthy", &ok), ("total", &total)]));
+    }
+    row("details.kind", kind_text(lang, d));
+    if let Some(f) = &d.form_factor {
+        row("details.form_factor", f.clone());
+    }
+    if let Some(s) = &d.interface_speed {
+        row("details.interface", s.clone());
+    }
+    row("details.temperature", or_unknown(d.temperature_c.map(|t| format!("{t} °C"))));
+    row("details.power_on", or_unknown(d.power_on_hours.map(|h| format!("{h} h"))));
+    row("details.power_cycles", or_unknown(d.power_cycles.map(|c| c.to_string())));
+    rows
+}
+
+/// Lignes du bilan de santé NVMe (vide pour un disque ATA).
+pub fn nvme_rows(lang: &Lang, d: &Disk) -> Vec<(String, String)> {
+    let Some(n) = &d.nvme else { return Vec::new() };
+    let unknown = lang.t("details.unknown");
+    let or_unknown = |v: Option<String>| v.unwrap_or_else(|| unknown.clone());
+    let spare = n.available_spare.map(|p| {
+        let th = n.available_spare_threshold.map(|t| format!(" ({} {t} %)", lang.t("details.threshold"))).unwrap_or_default();
+        format!("{p} %{th}")
+    });
+    vec![
+        (lang.t("details.wear"), or_unknown(n.percentage_used.map(|p| format!("{p} %")))),
+        (lang.t("details.spare"), or_unknown(spare)),
+        (lang.t("details.written"), or_unknown(n.data_units_written.map(|u| human_bytes(u * 512_000)))),
+        (lang.t("details.read"), or_unknown(n.data_units_read.map(|u| human_bytes(u * 512_000)))),
+        (lang.t("details.media_errors"), or_unknown(n.media_errors.map(|c| c.to_string()))),
+        (lang.t("details.error_log"), or_unknown(n.error_log_entries.map(|c| c.to_string()))),
+        (lang.t("details.unsafe_shutdowns"), or_unknown(n.unsafe_shutdowns.map(|c| c.to_string()))),
+    ]
+}
+
+/// Nom d'un attribut, suivi de son état s'il est passé sous son seuil (maintenant ou par
+/// le passé).
+pub fn attribute_name_with_status(lang: &Lang, at: &crate::model::AtaAttribute) -> String {
+    let name = attribute_label(lang, at.id, &at.name);
+    if at.when_failed.is_empty() {
+        return name;
+    }
+    let state = lang.t(if at.when_failed == "now" { "attr.failed_now" } else { "attr.failed_past" });
+    format!("{name} ({state})")
 }
 
 /// Type de disque lisible (SSD NVMe, SSD SATA, disque dur 7200 tr/min…).
