@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.3.0] - 2026-11-29
+
 ### Ajouté
 - Export du rapport en PDF multi-page dans la langue active (verdict et raisons, identité, secteurs sains, température, heures de fonctionnement, attributs SMART ou santé NVMe, auto-tests, date et version) : bouton dans la barre d'outils et sur la page Rapport, raccourcis Ctrl+E et Ctrl+P, Ctrl+Entrée sur la page Rapport.
 - Option « Inclure le numéro de série » propre au PDF, activée par défaut.
