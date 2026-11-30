@@ -61,10 +61,14 @@ impl Error {
     }
 }
 
-/// Modes essayés, dans l'ordre, pour un disque USB dont le mode automatique ne donne
-/// aucune donnée SMART : traduction SAT (la plupart des boîtiers et des disques USB
-/// natifs, comme les Toshiba Canvio), puis les ponts USB connus de smartmontools.
-pub const USB_FALLBACK_TYPES: [&str; 6] = ["sat", "sat,12", "usbjmicron", "usbcypress", "usbsunplus", "usbprolific"];
+/// Modes essayés, dans l'ordre, pour un disque vu comme « SCSI » (ou USB) dont le premier
+/// mode ne donne aucune donnée SMART :
+/// - `nvme` : SSD NVMe que Windows présente comme SCSI (pilote du fabricant, contrôleur
+///   Intel RST / VMD) ; smartctl le lit alors directement en NVMe ;
+/// - `auto` : détection de smartctl sur l'appareil lui-même ;
+/// - traduction SAT (la plupart des boîtiers et des disques USB natifs, comme les Toshiba
+///   Canvio), puis les ponts USB connus de smartmontools.
+pub const USB_FALLBACK_TYPES: [&str; 8] = ["nvme", "auto", "sat", "sat,12", "usbjmicron", "usbcypress", "usbsunplus", "usbprolific"];
 
 /// La lecture a donné des données de santé exploitables.
 pub fn has_smart_data(d: &Disk) -> bool {
@@ -116,7 +120,14 @@ impl Smartctl {
     /// Appareils présents. Les erreurs d'ouverture sont gardées par appareil.
     pub fn scan(&self) -> Result<Vec<DeviceRef>, Error> {
         let json = self.run_json(&["--scan-open"])?;
-        Ok(parse_scan(&json))
+        let devices = parse_scan(&json);
+        for d in &devices {
+            log::info!("Appareil {} : type « {} », {}", d.name, d.dev_type, d.open_error.as_deref().unwrap_or("ouvert"));
+        }
+        if devices.is_empty() {
+            log::warn!("Aucun appareil trouvé par smartctl --scan-open");
+        }
+        Ok(devices)
     }
 
     /// Lecture complète d'un appareil (`-x` : informations, attributs, journaux). Pour un
@@ -131,7 +142,7 @@ impl Smartctl {
             _ if !usb_like(dev) => return first,
             _ => {}
         }
-        for t in USB_FALLBACK_TYPES {
+        for t in USB_FALLBACK_TYPES.iter().filter(|t| **t != dev.dev_type) {
             if let Ok(mut d) = self.read_as(dev, t) {
                 if has_smart_data(&d) {
                     log::info!("{} lu en mode {t}", dev.name);
@@ -151,9 +162,17 @@ impl Smartctl {
         let json = self.run_json(&["-x", "-d", dev_type, &dev.name])?;
         let mut disk = parse_disk(&json);
         let status = disk.exit_status.unwrap_or(0);
+        let text = disk.messages.iter().map(|m| m.text.clone()).collect::<Vec<_>>().join(" ");
         if status & (exit::COMMAND_LINE | exit::OPEN_FAILED) != 0 && disk.model.is_none() {
-            let text = disk.messages.iter().map(|m| m.text.clone()).collect::<Vec<_>>().join(" ");
-            return Err(if looks_like_permission(&text) { Error::NeedsAdmin } else { Error::Open(text) });
+            // Journal : la cause reste lisible même si l'interface n'affiche que le résumé
+            // (aucun numéro de série n'est écrit).
+            log::warn!("{} (-d {dev_type}) : ouverture impossible, code {status}, « {text} »", dev.name);
+            // smartctl ne donne parfois aucun message : le code de sortie sert de détail.
+            let detail = if text.trim().is_empty() { format!("smartctl -d {dev_type} : code {status}") } else { text };
+            return Err(if looks_like_permission(&detail) { Error::NeedsAdmin } else { Error::Open(detail) });
+        }
+        if status != 0 {
+            log::info!("{} (-d {dev_type}) : code {status}, « {text} »", dev.name);
         }
         let mut used = dev.clone();
         used.dev_type = dev_type.to_string();
@@ -257,6 +276,8 @@ mod tests {
         assert!(!usb_like(&dev("nvme", None)));
         assert!(!usb_like(&dev("sat", None)));
         assert!(!has_smart_data(&Disk::default()));
+        // SSD NVMe présenté comme SCSI (Intel RST / VMD) : nvme essayé en premier.
+        assert_eq!(USB_FALLBACK_TYPES[0], "nvme");
     }
 
     #[test]
