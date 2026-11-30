@@ -8,6 +8,15 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.3.3] - 2026-11-30
+
+### Corrigé
+- Disque vu comme « SCSI » par Windows (SSD NVMe derrière un pilote du fabricant ou un
+  contrôleur Intel RST / VMD) affiché « ne peut pas être lu » même en administrateur :
+  les modes `nvme` puis `auto` sont maintenant essayés avant les modes USB.
+- Le message « ne peut pas être lu » donne toujours une cause (code de smartctl) et le
+  journal garde le détail de chaque lecture refusée (sans numéro de série).
+
 ## [0.3.2] - 2026-11-30
 
 ### Modifié
