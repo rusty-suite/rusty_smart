@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.3.3] - 2026-11-30
+
 ### Corrigé
 - Disque vu comme « SCSI » par Windows (SSD NVMe derrière un pilote du fabricant ou un
   contrôleur Intel RST / VMD) affiché « ne peut pas être lu » même en administrateur :
