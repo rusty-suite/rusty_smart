@@ -114,6 +114,94 @@ pub struct Disk {
     /// Données limitées fournies par Windows (smartctl n'a pas pu lire le disque) :
     /// pas d'attributs détaillés ni d'auto-tests. Voir `windows_health`.
     pub windows_source: Option<WindowsSource>,
+    /// Compléments fournis par Windows (compteurs, prédiction de panne, journal système).
+    pub windows: Option<WindowsExtra>,
+}
+
+/// Compléments de santé fournis par Windows (`Get-StorageReliabilityCounter`,
+/// `MSStorageDriver_FailurePredictStatus`, journal « Système »).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct WindowsExtra {
+    pub temperature_max_c: Option<i64>,
+    pub read_errors_total: Option<u64>,
+    pub read_errors_corrected: Option<u64>,
+    pub read_errors_uncorrected: Option<u64>,
+    pub write_errors_total: Option<u64>,
+    pub write_errors_corrected: Option<u64>,
+    pub write_errors_uncorrected: Option<u64>,
+    /// Latences maximales observées, en millisecondes.
+    pub read_latency_max_ms: Option<u64>,
+    pub write_latency_max_ms: Option<u64>,
+    pub flush_latency_max_ms: Option<u64>,
+    pub manufactured: Option<String>,
+    pub load_unload_cycles: Option<u64>,
+    /// État de fonctionnement selon Windows (« OK », « Degraded »…).
+    pub operational: Option<String>,
+    /// Prédiction de panne du pilote (None = non fournie).
+    pub predict_failure: Option<bool>,
+    /// Erreurs de disque du journal système, 30 derniers jours, regroupées par type.
+    pub events: Vec<DiskEvent>,
+}
+
+/// Erreurs d'un même type dans le journal système.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DiskEvent {
+    pub kind: EventKind,
+    pub count: u32,
+    /// Dernière occurrence (`AAAA-MM-JJ HH:MM`).
+    pub last: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum EventKind {
+    /// disk 7 : bloc défectueux.
+    BadBlock,
+    /// disk 11 : erreur du contrôleur.
+    Controller,
+    /// disk 51 : erreur pendant une pagination.
+    Paging,
+    /// disk 153 : opération répétée.
+    Retried,
+    /// disk 154 : erreur matérielle.
+    Hardware,
+    /// 129 (stornvme, storahci, iaStor) : réinitialisation du périphérique.
+    Reset,
+    /// 9 : délai dépassé.
+    Timeout,
+    /// Ntfs 55 / 98 : système de fichiers endommagé (vérification du disque nécessaire).
+    FileSystem,
+}
+
+impl EventKind {
+    pub fn key(self) -> &'static str {
+        match self {
+            EventKind::BadBlock => "windows.ev_bad_block",
+            EventKind::Controller => "windows.ev_controller",
+            EventKind::Paging => "windows.ev_paging",
+            EventKind::Retried => "windows.ev_retried",
+            EventKind::Hardware => "windows.ev_hardware",
+            EventKind::Reset => "windows.ev_reset",
+            EventKind::Timeout => "windows.ev_timeout",
+            EventKind::FileSystem => "windows.ev_filesystem",
+        }
+    }
+
+    /// Type d'une entrée du journal (fournisseur, numéro) ; None = sans rapport avec la santé.
+    pub fn of(provider: &str, id: u32) -> Option<EventKind> {
+        let p = provider.to_ascii_lowercase();
+        match (p.as_str(), id) {
+            ("disk", 7) => Some(EventKind::BadBlock),
+            ("disk", 11) => Some(EventKind::Controller),
+            ("disk", 51) => Some(EventKind::Paging),
+            ("disk", 153) => Some(EventKind::Retried),
+            ("disk", 154) => Some(EventKind::Hardware),
+            // 137 (gestionnaire de transactions) est courant et bénin : non compté.
+            ("ntfs", 55 | 98) => Some(EventKind::FileSystem),
+            (_, 129) if p != "ntfs" => Some(EventKind::Reset),
+            (_, 9) if p != "ntfs" && p != "disk" => Some(EventKind::Timeout),
+            _ => None,
+        }
+    }
 }
 
 /// Pourquoi les données viennent de Windows et non de smartctl.
