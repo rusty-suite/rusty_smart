@@ -24,6 +24,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             meta.push(human_bytes(c));
                         }
                         meta.push(entry.dev.name.clone());
+                        if disk.windows_source.is_some() {
+                            meta.push(app.lang.t("limited.short"));
+                        }
                         ui.label(Text::Caption.rich(meta.join(" · ")).color(tk::TEXT_SECONDARY));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
