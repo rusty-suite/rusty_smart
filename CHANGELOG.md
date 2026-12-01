@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.3.5] - 2026-12-01
+
 ### Corrigé
 - Disques non lus même en administrateur : quand le type annoncé par smartctl ne donne aucune donnée (SSD NVMe annoncé « ata » ou « scsi » derrière Intel RST / VMD, disque USB…), tous les modes de lecture sont essayés (nvme, auto, sat, ata, scsi, ponts USB), et non plus seulement pour les disques USB.
 
