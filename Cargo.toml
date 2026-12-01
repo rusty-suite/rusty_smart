@@ -1,6 +1,6 @@
 [package]
 name = "rusty_smart"
-version = "0.3.6"
+version = "0.3.7"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Rusty Smart : état SMART de tous les disques (SATA, NVMe, USB), simple et lisible"
