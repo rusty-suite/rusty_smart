@@ -19,6 +19,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     };
     let lang = app.lang.clone();
+    if let Some(src) = disk.windows_source {
+        ui_kit::banner(ui, ui_kit::Tone::Info, &lang.t("limited.title"), Some(&lang.t(limited_key(src))));
+    }
 
     // ── Bilan ───────────────────────────────────────────────────────────────────
     let a = assess(&disk);
@@ -97,5 +100,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ui.label(Text::MonoSmall.rich(&m.text).color(tk::TEXT_SECONDARY));
             }
         });
+    }
+}
+
+/// Explication des données limitées selon leur cause.
+pub fn limited_key(src: crate::model::WindowsSource) -> &'static str {
+    match src {
+        crate::model::WindowsSource::IntelRst => "limited.intel_rst",
+        crate::model::WindowsSource::Other => "limited.other",
     }
 }

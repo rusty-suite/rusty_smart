@@ -166,6 +166,8 @@ relaunch = "Riavvia come amministratore"
 refused = "Riavvio annullato"
 
 [error]
+intel_rst = "SSD NVMe dietro il driver Intel RST VMD: il driver blocca la lettura SMART e Windows non ha fornito dati sullo stato (avviare come amministratore). Disattivare VMD nel BIOS consentirebbe una lettura completa, ma Windows potrebbe non avviarsi più se il driver di archiviazione non viene cambiato prima: farlo solo con cognizione di causa."
+windows_only = "Autotest non disponibili: il driver del disco blocca i comandi SMART (dati forniti da Windows)."
 not_found = "smartctl non trovato"
 not_found_hint = "Installa il pacchetto smartmontools (ad esempio: sudo apt install smartmontools), poi rileggi i dischi."
 extract = "Impossibile preparare smartctl"
@@ -173,3 +175,9 @@ spawn = "Impossibile avviare smartctl"
 output = "Risposta illeggibile da smartctl"
 needs_admin = "Diritti di amministratore necessari per leggere questo disco"
 open = "Impossibile leggere questo disco"
+
+[limited]
+title = "Dati limitati, forniti da Windows"
+intel_rst = "Il driver Intel RST VMD blocca la lettura SMART diretta di questo SSD. Windows fornisce comunque stato di salute, temperatura, usura, ore di funzionamento ed errori non corretti; attributi dettagliati e autotest non sono disponibili."
+other = "Il driver del disco ha rifiutato smartctl. Windows fornisce stato di salute, temperatura, usura, ore di funzionamento ed errori non corretti; attributi dettagliati e autotest non sono disponibili."
+short = "dati da Windows"
