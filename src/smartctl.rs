@@ -45,6 +45,11 @@ pub enum Error {
     NeedsAdmin,
     /// Appareil impossible à ouvrir pour une autre raison (message de smartctl).
     Open(String),
+    /// SSD derrière le pilote Intel RST VMD : commandes SMART directes refusées, et
+    /// Windows n'a rien fourni non plus (droits administrateur ?).
+    IntelRst,
+    /// Disque lu par Windows (données limitées) : pas d'auto-test possible.
+    WindowsOnly,
 }
 
 impl Error {
@@ -57,6 +62,8 @@ impl Error {
             Error::Output(e) => ("error.output", e.clone()),
             Error::NeedsAdmin => ("error.needs_admin", String::new()),
             Error::Open(e) => ("error.open", e.clone()),
+            Error::IntelRst => ("error.intel_rst", String::new()),
+            Error::WindowsOnly => ("error.windows_only", String::new()),
         }
     }
 }
@@ -149,6 +156,24 @@ impl Smartctl {
                 }
             }
         }
+        // Windows : autre chemin vers un SSD NVMe (port SCSI du pilote, `\\.\ScsiN:`), que
+        // certains pilotes (Intel RST, pilotes de fabricants) acceptent quand le disque
+        // physique refuse les commandes NVMe. Le numéro du disque est essayé en premier.
+        #[cfg(windows)]
+        for path in nvme_paths(&dev.name) {
+            if let Ok(mut d) = self.read_as(&DeviceRef { name: path.clone(), ..dev.clone() }, "nvme") {
+                if has_smart_data(&d) {
+                    log::info!("{} lu par {path} en mode nvme", dev.name);
+                    let mut found = dev.clone();
+                    found.name = path;
+                    found.dev_type = "nvme".into();
+                    found.protocol = "NVMe".into();
+                    found.open_error = None;
+                    d.device = Some(found);
+                    return Ok(d);
+                }
+            }
+        }
         first
     }
 
@@ -177,6 +202,10 @@ impl Smartctl {
 
     /// Lance un auto-test (le disque le déroule seul, la lecture suivante en montre l'avancement).
     pub fn start_test(&self, dev: &DeviceRef, kind: TestKind) -> Result<(), Error> {
+        // Disque lu par Windows : smartctl ne peut pas lui envoyer de commande.
+        if dev.dev_type == "windows" {
+            return Err(Error::WindowsOnly);
+        }
         let t = match kind {
             TestKind::Short => "short",
             TestKind::Long => "long",
@@ -213,6 +242,15 @@ impl Smartctl {
             Error::Output(format!("{e} {}", stderr.trim()).trim().to_string())
         })
     }
+}
+
+/// Chemins NVMe à essayer pour un disque Windows (`/dev/sda` → `/dev/nvme0` d'abord).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn nvme_paths(name: &str) -> Vec<String> {
+    let first = crate::windows_health::drive_index(name).filter(|n| *n < 8);
+    let mut v: Vec<u32> = first.into_iter().collect();
+    v.extend((0..4).filter(|n| Some(*n) != first));
+    v.into_iter().map(|n| format!("/dev/nvme{n}")).collect()
 }
 
 /// Messages de smartctl indiquant un manque de droits (Windows et Linux).
@@ -268,6 +306,12 @@ mod tests {
     }
 
     #[test]
+    fn nvme_paths_start_with_the_same_number() {
+        assert_eq!(nvme_paths("/dev/sdb")[..2], ["/dev/nvme1".to_string(), "/dev/nvme0".to_string()]);
+        assert_eq!(nvme_paths("/dev/sda").len(), 4);
+    }
+
+    #[test]
     fn permission_messages_are_recognized() {
         assert!(looks_like_permission("Smartctl open device: /dev/sda failed: Permission denied"));
         assert!(looks_like_permission("/dev/sda: Access is denied."));
@@ -286,7 +330,8 @@ mod tests {
     #[test]
     fn error_keys_exist_for_every_variant() {
         for e in [Error::NotFound, Error::Extract(String::new()), Error::Spawn(String::new()),
-                  Error::Output(String::new()), Error::NeedsAdmin, Error::Open(String::new())] {
+                  Error::Output(String::new()), Error::NeedsAdmin, Error::Open(String::new()),
+                  Error::IntelRst, Error::WindowsOnly] {
             assert!(e.key().0.starts_with("error."));
         }
     }

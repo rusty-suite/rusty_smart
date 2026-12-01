@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 /// Un appareil trouvé par `smartctl --scan-open`.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct DeviceRef {
     /// Nom passé à smartctl (ex. `/dev/sda`, `/dev/nvme0`).
     pub name: String,
@@ -111,6 +111,18 @@ pub struct Disk {
     pub messages: Vec<Message>,
     /// Code de sortie de smartctl (masque de bits, voir `smartctl(8)`).
     pub exit_status: Option<i64>,
+    /// Données limitées fournies par Windows (smartctl n'a pas pu lire le disque) :
+    /// pas d'attributs détaillés ni d'auto-tests. Voir `windows_health`.
+    pub windows_source: Option<WindowsSource>,
+}
+
+/// Pourquoi les données viennent de Windows et non de smartctl.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum WindowsSource {
+    /// SSD derrière le pilote Intel RST VMD, qui bloque les commandes SMART directes.
+    IntelRst,
+    /// Autre pilote qui refuse smartctl.
+    Other,
 }
 
 impl Disk {

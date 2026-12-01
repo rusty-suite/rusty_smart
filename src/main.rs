@@ -17,6 +17,7 @@ mod privilege;
 mod report;
 mod smartctl;
 mod ui;
+mod windows_health;
 
 use rusty_core::{instance, journal, settings, update};
 

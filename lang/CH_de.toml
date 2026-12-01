@@ -166,6 +166,8 @@ relaunch = "Als Administrator neu starten"
 refused = "Neustart abgebrochen"
 
 [error]
+intel_rst = "NVMe-SSD hinter dem Intel-RST-VMD-Treiber: Der Treiber blockiert das Lesen der SMART-Daten, und Windows hat keine Zustandsdaten geliefert (als Administrator starten). VMD im BIOS abzuschalten würde ein vollständiges Lesen erlauben, aber Windows startet möglicherweise nicht mehr, wenn der Speichertreiber nicht vorher gewechselt wird: nur mit dem nötigen Wissen tun."
+windows_only = "Selbsttests nicht verfügbar: Der Datenträgertreiber blockiert SMART-Befehle (Daten von Windows)."
 not_found = "smartctl wurde nicht gefunden"
 not_found_hint = "Installieren Sie das Paket smartmontools (zum Beispiel: sudo apt install smartmontools) und lesen Sie die Laufwerke erneut ein."
 extract = "smartctl konnte nicht vorbereitet werden"
@@ -173,3 +175,9 @@ spawn = "smartctl konnte nicht gestartet werden"
 output = "Unlesbare Antwort von smartctl"
 needs_admin = "Administratorrechte zum Lesen dieses Laufwerks erforderlich"
 open = "Dieses Laufwerk konnte nicht gelesen werden"
+
+[limited]
+title = "Eingeschränkte Daten, von Windows geliefert"
+intel_rst = "Der Intel-RST-VMD-Treiber blockiert das direkte Lesen der SMART-Daten dieser SSD. Windows liefert dennoch Zustand, Temperatur, Abnutzung, Betriebsstunden und nicht korrigierte Fehler; detaillierte Attribute und Selbsttests sind nicht verfügbar."
+other = "Der Datenträgertreiber hat smartctl abgelehnt. Windows liefert Zustand, Temperatur, Abnutzung, Betriebsstunden und nicht korrigierte Fehler; detaillierte Attribute und Selbsttests sind nicht verfügbar."
+short = "Daten von Windows"

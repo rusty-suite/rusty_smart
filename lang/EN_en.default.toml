@@ -166,6 +166,8 @@ relaunch = "Restart as administrator"
 refused = "Restart cancelled"
 
 [error]
+intel_rst = "NVMe SSD behind the Intel RST VMD driver: the driver blocks SMART reading, and Windows provided no health data (run as administrator). Turning VMD off in the BIOS would allow a full reading, but Windows may no longer start unless the storage driver is changed first: only do it if you know how."
+windows_only = "Self-tests are not available: the disk driver blocks SMART commands (data provided by Windows)."
 not_found = "smartctl was not found"
 not_found_hint = "Install the smartmontools package (for example: sudo apt install smartmontools), then read the disks again."
 extract = "smartctl could not be prepared"
@@ -173,3 +175,9 @@ spawn = "smartctl could not be started"
 output = "Unreadable answer from smartctl"
 needs_admin = "Administrator rights needed to read this disk"
 open = "This disk could not be read"
+
+[limited]
+title = "Limited data, provided by Windows"
+intel_rst = "The Intel RST VMD driver blocks direct SMART reading of this SSD. Windows still provides its health state, temperature, wear, power-on hours and uncorrected errors; detailed attributes and self-tests are not available."
+other = "The disk driver refused smartctl. Windows provides its health state, temperature, wear, power-on hours and uncorrected errors; detailed attributes and self-tests are not available."
+short = "data from Windows"
