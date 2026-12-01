@@ -136,6 +136,26 @@ pub fn assess(d: &Disk) -> Assessment {
         }
     }
 
+    // ── Compléments de Windows ──────────────────────────────────────────────────
+    if let Some(w) = &d.windows {
+        if w.predict_failure == Some(true) {
+            add(Level::Critical, "reason.windows_predict_failure", vec![]);
+        }
+        let count = |kinds: &[crate::model::EventKind]| w.events.iter().filter(|e| kinds.contains(&e.kind)).map(|e| e.count).sum::<u32>();
+        use crate::model::EventKind as K;
+        let media = count(&[K::BadBlock, K::Hardware, K::Paging]);
+        if media > 0 {
+            add(Level::Warning, "reason.windows_disk_errors", vec![("count", media.to_string())]);
+        }
+        let resets = count(&[K::Reset, K::Timeout, K::Controller, K::Retried]);
+        if resets > 0 {
+            add(Level::Warning, "reason.windows_resets", vec![("count", resets.to_string())]);
+        }
+        if count(&[K::FileSystem]) > 0 {
+            add(Level::Warning, "reason.windows_filesystem", vec![]);
+        }
+    }
+
     // ── Température ─────────────────────────────────────────────────────────────
     if let Some(t) = d.temperature_c {
         let limit = if d.is_solid_state() == Some(true) { TEMP_WARN_SSD } else { TEMP_WARN_HDD };

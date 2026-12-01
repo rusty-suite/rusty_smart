@@ -9,7 +9,7 @@
 //! Lecture seule (`Get-PhysicalDisk`, `Get-StorageReliabilityCounter`) ; les compteurs
 //! demandent les droits administrateur, comme smartctl.
 
-use crate::model::{DeviceRef, Disk, NvmeHealth, WindowsSource};
+use crate::model::{DeviceRef, DiskEvent, Disk, EventKind, NvmeHealth, WindowsExtra, WindowsSource};
 
 /// Valeurs renvoyées par PowerShell (champs absents = inconnus).
 #[derive(Debug, Default, serde::Deserialize, PartialEq)]
@@ -29,6 +29,64 @@ pub struct WinHealth {
     pub read_err: Option<u64>,
     pub write_err: Option<u64>,
     pub intel_rst: bool,
+    pub temp_max: Option<i64>,
+    pub read_err_total: Option<u64>,
+    pub read_err_corrected: Option<u64>,
+    pub write_err_total: Option<u64>,
+    pub write_err_corrected: Option<u64>,
+    pub read_lat_max: Option<u64>,
+    pub write_lat_max: Option<u64>,
+    pub flush_lat_max: Option<u64>,
+    pub manufactured: Option<String>,
+    pub load_unload: Option<u64>,
+    pub operational: Option<String>,
+    pub predict_failure: Option<bool>,
+    pub events: Vec<RawEvent>,
+}
+
+/// Entrées du journal système regroupées par fournisseur et numéro.
+#[derive(Debug, Default, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct RawEvent {
+    pub provider: String,
+    pub id: u32,
+    pub count: u32,
+    pub last: String,
+}
+
+/// Compléments affichés (types d'erreurs connus seulement, regroupés).
+pub fn extra(h: &WinHealth) -> WindowsExtra {
+    let mut events: Vec<DiskEvent> = Vec::new();
+    for e in &h.events {
+        let Some(kind) = EventKind::of(&e.provider, e.id) else { continue };
+        match events.iter_mut().find(|d| d.kind == kind) {
+            Some(d) => {
+                d.count += e.count;
+                if e.last > d.last {
+                    d.last = e.last.clone();
+                }
+            }
+            None => events.push(DiskEvent { kind, count: e.count, last: e.last.clone() }),
+        }
+    }
+    let text = |v: &Option<String>| v.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    WindowsExtra {
+        temperature_max_c: h.temp_max.filter(|t| *t > 0),
+        read_errors_total: h.read_err_total,
+        read_errors_corrected: h.read_err_corrected,
+        read_errors_uncorrected: h.read_err,
+        write_errors_total: h.write_err_total,
+        write_errors_corrected: h.write_err_corrected,
+        write_errors_uncorrected: h.write_err,
+        read_latency_max_ms: h.read_lat_max,
+        write_latency_max_ms: h.write_lat_max,
+        flush_latency_max_ms: h.flush_lat_max,
+        manufactured: text(&h.manufactured),
+        load_unload_cycles: h.load_unload,
+        operational: text(&h.operational),
+        predict_failure: h.predict_failure,
+        events,
+    }
 }
 
 /// Numéro du disque Windows (`\\.\PhysicalDriveN`) d'un nom smartctl : `/dev/sda` = 0,
@@ -83,6 +141,7 @@ pub fn to_disk(h: &WinHealth, dev: &DeviceRef) -> Disk {
         power_cycles: h.cycles,
         nvme: (nvme || ssd).then(|| NvmeHealth { percentage_used: h.wear, media_errors: uncorrected, ..NvmeHealth::default() }),
         windows_source: Some(if h.intel_rst { WindowsSource::IntelRst } else { WindowsSource::Other }),
+        windows: Some(extra(h)),
         ..Disk::default()
     }
 }
@@ -98,10 +157,27 @@ $d = Get-PhysicalDisk | Where-Object {{ $_.DeviceId -eq '{index}' }} | Select-Ob
 if (-not $d) {{ exit 3 }}
 $r = $d | Get-StorageReliabilityCounter
 $rst = [bool](Get-CimInstance Win32_SCSIController | Where-Object {{ $_.DriverName -like 'iaStor*' }})
+# Prédiction de panne du pilote, retrouvée par l'identifiant matériel du disque.
+$pf = $null
+$pnp = (Get-CimInstance Win32_DiskDrive | Where-Object {{ $_.Index -eq {index} }}).PNPDeviceID
+if ($pnp) {{
+  $st = Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictStatus | Where-Object {{ $_.InstanceName -like ($pnp + '*') }} | Select-Object -First 1
+  if ($st) {{ $pf = [bool]$st.PredictFailure }}
+}}
+# Journal système, 30 jours : erreurs et avertissements des pilotes de stockage. Les
+# entrées « disk » ne comptent que si elles nomment ce disque (Harddisk{index}).
+$since = (Get-Date).AddDays(-30)
+$raw = Get-WinEvent -FilterHashtable @{{ LogName='System'; ProviderName=@('disk','stornvme','storahci','storport','iaStorVD','iaStorAC','iaStorA','Ntfs'); StartTime=$since }} -MaxEvents 1000
+$raw = @($raw | Where-Object {{ $_.Level -le 3 -and ($_.ProviderName -ne 'disk' -or $_.Message -match 'Harddisk{index}\D') }})
+$ev = @($raw | Group-Object ProviderName, Id | ForEach-Object {{ [pscustomobject]@{{ Provider=$_.Group[0].ProviderName; Id=$_.Group[0].Id; Count=$_.Count; Last=$_.Group[0].TimeCreated.ToString('yyyy-MM-dd HH:mm') }} }})
 [pscustomobject]@{{ Name=$d.FriendlyName; Serial=$d.SerialNumber; Firmware=$d.FirmwareVersion; Size=[uint64]$d.Size;
-  Bus=[string]$d.BusType; Media=[string]$d.MediaType; Health=[string]$d.HealthStatus;
-  Temp=$r.Temperature; Wear=$r.Wear; Hours=$r.PowerOnHours; Cycles=$r.StartStopCycleCount;
-  ReadErr=$r.ReadErrorsUncorrected; WriteErr=$r.WriteErrorsUncorrected; IntelRst=$rst }} | ConvertTo-Json -Compress"#
+  Bus=[string]$d.BusType; Media=[string]$d.MediaType; Health=[string]$d.HealthStatus; Operational=[string]$d.OperationalStatus;
+  Temp=$r.Temperature; TempMax=$r.TemperatureMax; Wear=$r.Wear; Hours=$r.PowerOnHours; Cycles=$r.StartStopCycleCount;
+  ReadErr=$r.ReadErrorsUncorrected; WriteErr=$r.WriteErrorsUncorrected;
+  ReadErrTotal=$r.ReadErrorsTotal; ReadErrCorrected=$r.ReadErrorsCorrected; WriteErrTotal=$r.WriteErrorsTotal; WriteErrCorrected=$r.WriteErrorsCorrected;
+  ReadLatMax=$r.ReadLatencyMax; WriteLatMax=$r.WriteLatencyMax; FlushLatMax=$r.FlushLatencyMax;
+  Manufactured=[string]$r.ManufactureDate; LoadUnload=$r.LoadUnloadCycleCount;
+  PredictFailure=$pf; Events=$ev; IntelRst=$rst }} | ConvertTo-Json -Compress -Depth 4"#
     );
     let out = std::process::Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
@@ -142,6 +218,25 @@ mod tests {
         assert_eq!(drive_index("/dev/pd3"), Some(3));
         assert_eq!(drive_index("/dev/nvme0"), None);
         assert_eq!(drive_index("/dev/sd1"), None);
+    }
+
+    #[test]
+    fn windows_extras_and_journal_are_grouped() {
+        let json = r#"{"Health":"Healthy","TempMax":61,"ReadErrTotal":12,"ReadErrCorrected":12,"ReadErr":0,"ReadLatMax":340,"Manufactured":" 2022 ","PredictFailure":false,
+            "Events":[{"Provider":"disk","Id":7,"Count":2,"Last":"2026-11-20 10:00"},{"Provider":"stornvme","Id":129,"Count":1,"Last":"2026-11-28 09:12"},
+                      {"Provider":"iaStorVD","Id":129,"Count":3,"Last":"2026-11-30 18:01"},{"Provider":"disk","Id":10,"Count":9,"Last":"2026-11-01 00:00"},{"Provider":"Ntfs","Id":137,"Count":1,"Last":"2026-11-27 18:58"}],"IntelRst":true}"#;
+        let h: WinHealth = serde_json::from_str(json).unwrap();
+        let x = extra(&h);
+        assert_eq!(x.temperature_max_c, Some(61));
+        assert_eq!((x.read_errors_total, x.read_errors_corrected, x.read_errors_uncorrected), (Some(12), Some(12), Some(0)));
+        assert_eq!(x.read_latency_max_ms, Some(340));
+        assert_eq!(x.manufactured.as_deref(), Some("2022"));
+        assert_eq!(x.predict_failure, Some(false));
+        // Deux pilotes, même type (réinitialisation) : regroupés, dernière date gardée ; disk 10 et Ntfs 137 ignorés.
+        assert_eq!(x.events.len(), 2);
+        let reset = x.events.iter().find(|e| e.kind == EventKind::Reset).unwrap();
+        assert_eq!((reset.count, reset.last.as_str()), (4, "2026-11-30 18:01"));
+        assert_eq!(x.events.iter().find(|e| e.kind == EventKind::BadBlock).unwrap().count, 2);
     }
 
     #[test]

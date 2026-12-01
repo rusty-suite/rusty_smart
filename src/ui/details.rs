@@ -62,6 +62,50 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
     }
 
+    // ── Compléments de Windows ──────────────────────────────────────────────────
+    if let Some(w) = &disk.windows {
+        ui.label(Text::Overline.rich(lang.t("windows.title")).color(tk::TEXT_SECONDARY));
+        ui_kit::card(ui, |ui| {
+            egui::Grid::new("windows").num_columns(2).spacing([tk::SPACE_6, tk::SPACE_2]).show(ui, |ui| {
+                let unknown = lang.t("windows.unknown");
+                let n = |v: Option<u64>| v.map(|v| v.to_string()).unwrap_or_else(|| unknown.clone());
+                if let Some(t) = w.temperature_max_c {
+                    info_row(ui, &lang.t("windows.temp_max"), &format!("{t} °C"));
+                }
+                info_row(ui, &lang.t("windows.read_errors"), &lang.tf("windows.errors_line", &[("total", &n(w.read_errors_total)), ("corrected", &n(w.read_errors_corrected)), ("uncorrected", &n(w.read_errors_uncorrected))]));
+                info_row(ui, &lang.t("windows.write_errors"), &lang.tf("windows.errors_line", &[("total", &n(w.write_errors_total)), ("corrected", &n(w.write_errors_corrected)), ("uncorrected", &n(w.write_errors_uncorrected))]));
+                if w.read_latency_max_ms.is_some() || w.write_latency_max_ms.is_some() || w.flush_latency_max_ms.is_some() {
+                    let ms = |v: Option<u64>| v.map(|v| format!("{v} ms")).unwrap_or_else(|| unknown.clone());
+                    info_row(ui, &lang.t("windows.latency"), &lang.tf("windows.latency_line", &[("read", &ms(w.read_latency_max_ms)), ("write", &ms(w.write_latency_max_ms)), ("flush", &ms(w.flush_latency_max_ms))]));
+                }
+                if let Some(m) = &w.manufactured {
+                    info_row(ui, &lang.t("windows.manufactured"), m);
+                }
+                if let Some(c) = w.load_unload_cycles {
+                    info_row(ui, &lang.t("windows.load_unload"), &c.to_string());
+                }
+                if let Some(o) = &w.operational {
+                    info_row(ui, &lang.t("windows.operational"), o);
+                }
+                let pf = match w.predict_failure {
+                    Some(true) => lang.t("windows.predict_yes"),
+                    Some(false) => lang.t("windows.predict_no"),
+                    None => lang.t("windows.predict_none"),
+                };
+                info_row(ui, &lang.t("windows.predict"), &pf);
+            });
+            ui.add_space(tk::SPACE_2);
+            ui.label(Text::Label.rich(lang.t("windows.events")).color(tk::TEXT_SECONDARY));
+            if w.events.is_empty() {
+                ui.label(Text::Body.rich(lang.t("windows.events_none")).color(tk::SUCCESS));
+            }
+            for e in &w.events {
+                ui.label(Text::Body.rich(lang.tf("windows.event_line", &[("count", &e.count.to_string()), ("kind", &lang.t(e.kind.key())), ("last", &e.last)])).color(tk::WARNING));
+            }
+            ui.label(Text::Caption.rich(lang.t("windows.events_help")).color(tk::TEXT_MUTED));
+        });
+    }
+
     // ── Attributs ATA ───────────────────────────────────────────────────────────
     if !disk.attributes.is_empty() {
         ui.label(Text::Overline.rich(lang.t("details.attributes")).color(tk::TEXT_SECONDARY));
