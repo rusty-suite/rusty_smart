@@ -8,6 +8,9 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Corrigé
+- Accents corrects dans les informations fournies par Windows (nom du disque…).
+
 ## [0.3.7] - 2026-12-01
 
 ### Ajouté

@@ -152,7 +152,8 @@ pub fn query(index: u32) -> Option<WinHealth> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let script = format!(
-        r#"$ErrorActionPreference='SilentlyContinue'
+        r#"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference='SilentlyContinue'
 $d = Get-PhysicalDisk | Where-Object {{ $_.DeviceId -eq '{index}' }} | Select-Object -First 1
 if (-not $d) {{ exit 3 }}
 $r = $d | Get-StorageReliabilityCounter
