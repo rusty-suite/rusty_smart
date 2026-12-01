@@ -61,25 +61,20 @@ impl Error {
     }
 }
 
-/// Modes essayés, dans l'ordre, pour un disque vu comme « SCSI » (ou USB) dont le premier
-/// mode ne donne aucune donnée SMART :
-/// - `nvme` : SSD NVMe que Windows présente comme SCSI (pilote du fabricant, contrôleur
-///   Intel RST / VMD) ; smartctl le lit alors directement en NVMe ;
+/// Modes essayés, dans l'ordre, quand le type annoncé par `--scan-open` ne donne aucune
+/// donnée SMART. Ce type n'est pas fiable sous Windows : un SSD NVMe derrière un
+/// contrôleur Intel RST / VMD ou un pilote de fabricant est annoncé « ata » ou « scsi », et
+/// un disque USB « scsi ». Tous les modes sont donc essayés, quel que soit le type annoncé :
+/// - `nvme` : SSD NVMe lu directement ;
 /// - `auto` : détection de smartctl sur l'appareil lui-même ;
-/// - traduction SAT (la plupart des boîtiers et des disques USB natifs, comme les Toshiba
-///   Canvio), puis les ponts USB connus de smartmontools.
-pub const USB_FALLBACK_TYPES: [&str; 8] = ["nvme", "auto", "sat", "sat,12", "usbjmicron", "usbcypress", "usbsunplus", "usbprolific"];
+/// - `sat`, `ata`, `scsi` : SATA (direct ou traduit, cas de la plupart des boîtiers USB et
+///   des disques USB natifs comme les Toshiba Canvio), SCSI / SAS ;
+/// - puis les ponts USB connus de smartmontools.
+pub const FALLBACK_TYPES: [&str; 10] = ["nvme", "auto", "sat", "ata", "scsi", "sat,12", "usbjmicron", "usbcypress", "usbsunplus", "usbprolific"];
 
 /// La lecture a donné des données de santé exploitables.
 pub fn has_smart_data(d: &Disk) -> bool {
     d.smart_passed.is_some() || !d.attributes.is_empty() || d.nvme.is_some()
-}
-
-/// Appareil vu à travers l'USB (mode automatique « scsi » ou pont signalé inconnu).
-fn usb_like(dev: &DeviceRef) -> bool {
-    dev.dev_type.is_empty()
-        || dev.dev_type == "scsi"
-        || dev.open_error.as_deref().is_some_and(|e| e.to_ascii_lowercase().contains("usb"))
 }
 
 /// Type d'auto-test.
@@ -132,17 +127,17 @@ impl Smartctl {
 
     /// Lecture complète d'un appareil (`-x` : informations, attributs, journaux). Pour un
     /// disque USB sans données SMART en mode automatique, les modes de
-    /// `USB_FALLBACK_TYPES` sont essayés ; le premier qui répond est gardé (le type
+    /// `FALLBACK_TYPES` sont essayés ; le premier qui répond est gardé (le type
     /// retenu est dans `disk.device`, utilisé ensuite pour les auto-tests).
     pub fn read(&self, dev: &DeviceRef) -> Result<Disk, Error> {
         let first = self.read_as(dev, &dev.dev_type);
         match &first {
             Ok(d) if has_smart_data(d) => return first,
             Err(Error::NeedsAdmin) => return first,
-            _ if !usb_like(dev) => return first,
             _ => {}
         }
-        for t in USB_FALLBACK_TYPES.iter().filter(|t| **t != dev.dev_type) {
+        log::info!("{} : aucune donnée en mode « {} », essai des autres modes", dev.name, dev.dev_type);
+        for t in FALLBACK_TYPES.iter().filter(|t| **t != dev.dev_type) {
             if let Ok(mut d) = self.read_as(dev, t) {
                 if has_smart_data(&d) {
                     log::info!("{} lu en mode {t}", dev.name);
@@ -263,21 +258,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn usb_devices_get_fallback_modes() {
-        let dev = |t: &str, e: Option<&str>| DeviceRef {
-            name: "/dev/sdb".into(),
-            dev_type: t.into(),
-            protocol: "SCSI".into(),
-            open_error: e.map(Into::into),
-        };
-        assert!(usb_like(&dev("scsi", None)));
-        assert!(usb_like(&dev("", None)));
-        assert!(usb_like(&dev("sat", Some("Unknown USB bridge [0x0480:0xa202]"))));
-        assert!(!usb_like(&dev("nvme", None)));
-        assert!(!usb_like(&dev("sat", None)));
+    fn fallback_modes_cover_every_announced_type() {
         assert!(!has_smart_data(&Disk::default()));
-        // SSD NVMe présenté comme SCSI (Intel RST / VMD) : nvme essayé en premier.
-        assert_eq!(USB_FALLBACK_TYPES[0], "nvme");
+        // SSD NVMe annoncé « ata » ou « scsi » (Intel RST / VMD) : nvme essayé en premier.
+        assert_eq!(FALLBACK_TYPES[0], "nvme");
+        for t in ["ata", "scsi", "sat", "auto"] {
+            assert!(FALLBACK_TYPES.contains(&t), "{t}");
+        }
     }
 
     #[test]
