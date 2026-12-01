@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.3.6] - 2026-12-01
+
 ### Corrigé
 - SSD NVMe derrière le pilote Intel RST VMD (« code 2 ») : le pilote bloque les commandes SMART directes. Trois réponses :
   - autre chemin d'accès NVMe essayé (`/dev/nvmeN`, port SCSI du pilote), accepté par certains pilotes ;
