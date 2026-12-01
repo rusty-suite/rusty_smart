@@ -8,6 +8,10 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- Disques lus par Windows (pilote qui bloque smartctl, comme Intel RST VMD) : section « Informations de Windows » avec la température maximale atteinte, les erreurs de lecture et d'écriture (totales, corrigées, non corrigées), les latences maximales, la date de fabrication, les cycles de chargement, l'état de fonctionnement et la prédiction de panne du pilote.
+- Erreurs de disque du journal système des 30 derniers jours (blocs défectueux, erreurs matérielles, réinitialisations, délais dépassés, système de fichiers endommagé), regroupées et datées ; elles entrent dans le bilan.
+
 ## [0.3.6] - 2026-12-01
 
 ### Corrigé
