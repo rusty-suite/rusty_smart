@@ -8,6 +8,14 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.3.9] - 2026-12-04
+
+### Modifié
+- Kit Rusty Suite v0.14.0 : la mise à jour automatique sous Linux installe le paquet .deb publié (le binaire brut n'est plus publié).
+
+### Corrigé
+- Linux : le logo du programme s'affiche dans le dock et la barre des tâches (identifiant d'application = lanceur du paquet .deb).
+
 ## [0.3.8] - 2026-12-01
 
 ### Corrigé
