@@ -3080,6 +3080,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "svg2pdf",
+ "windows-sys 0.59.0",
  "winresource",
 ]
 

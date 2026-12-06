@@ -11,6 +11,7 @@
 mod app;
 mod health;
 mod lang;
+mod media;
 mod model;
 mod pdf;
 mod privilege;

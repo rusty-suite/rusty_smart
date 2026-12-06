@@ -1,6 +1,7 @@
 //! Écrans de Rusty Smart et éléments partagés (pastille de verdict, messages d'état).
 
 pub mod details;
+pub mod media;
 pub mod overview;
 pub mod report_page;
 pub mod selftest;
