@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.4.0] - 2026-12-06
+
 ### Ajouté
 - Page « Cartes mémoire » : état des cartes CompactFlash, SD et clés USB qui ne transmettent pas de données SMART, vérifié par une relecture complète de la carte (sans aucune écriture) — secteurs illisibles situés au secteur près, zones anormalement lentes, verdict bonne / usée / défectueuse ; test arrêtable à tout moment.
 
