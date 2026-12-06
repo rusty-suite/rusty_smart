@@ -28,6 +28,10 @@ chrono = "0.4"
 svg2pdf = "0.12"
 pdf-writer = "0.12"
 
+# Cartes mémoire : liste des supports amovibles (IOCTL de stockage Windows)
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Ioctl", "Win32_System_IO"] }
+
 [build-dependencies]
 winresource = "0.1"
 image = { version = "0.25", default-features = false, features = ["png"] }
