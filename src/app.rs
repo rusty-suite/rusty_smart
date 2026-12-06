@@ -54,14 +54,17 @@ pub enum Section {
     Overview,
     Details,
     SelfTest,
+    /// Cartes mémoire et supports amovibles sans SMART : test de lecture direct.
+    Media,
     Report,
 }
 
 /// Sections du menu : (section, clé de langue, icône).
-pub const SECTIONS: [(Section, &str, &str); 4] = [
+pub const SECTIONS: [(Section, &str, &str); 5] = [
     (Section::Overview, "nav.overview", ui_kit::icons::SHIELD),
     (Section::Details, "nav.details", ui_kit::icons::INFO),
     (Section::SelfTest, "nav.selftest", ui_kit::icons::PULSE),
+    (Section::Media, "nav.media", ui_kit::icons::phosphor::SIM_CARD),
     (Section::Report, "nav.report", ui_kit::icons::LOG),
 ];
 
@@ -204,6 +207,8 @@ pub struct App {
     /// Erreur bloquante (smartctl introuvable, recherche impossible).
     pub setup_error: Option<Error>,
     pub entries: Vec<Entry>,
+    /// Page « Cartes mémoire » (liste des supports, test de lecture en cours, résultat).
+    pub media: crate::ui::media::MediaPage,
     /// Au moins une lecture terminée (distingue « aucun disque » de « pas encore lu »).
     pub loaded: bool,
     refresh_rx: Option<Receiver<Refresh>>,
@@ -258,6 +263,7 @@ impl App {
             smartctl_version: String::new(),
             setup_error: None,
             entries: vec![],
+            media: Default::default(),
             loaded: false,
             refresh_rx: None,
             demo,
@@ -305,6 +311,8 @@ impl App {
     pub fn pdf_targets(&self) -> Vec<Disk> {
         match self.section {
             Section::Details | Section::SelfTest => self.selected_disk().cloned().into_iter().collect(),
+            // Le test des cartes mémoire n'entre pas dans le rapport SMART.
+            Section::Media => vec![],
             Section::Overview | Section::Report => self.entries.iter().filter_map(|e| e.result.as_ref().ok().cloned()).collect(),
         }
     }
@@ -746,17 +754,19 @@ impl eframe::App for App {
             ui_kit::ChromeAction::None => {}
         }
 
+        self.media.poll();
         ui_kit::content(ctx, false, |ui| match self.section {
             Section::Overview => crate::ui::overview::show(self, ui),
             Section::Details => crate::ui::details::show(self, ui),
             Section::SelfTest => crate::ui::selftest::show(self, ui),
+            Section::Media => crate::ui::media::show(self, ui),
             Section::Report => crate::ui::report_page::show(self, ui),
         });
 
         self.kit_windows(ctx);
         self.toasts.show(ctx);
         self.zones.end_frame(ctx);
-        if self.busy() || self.any_test_running() || self.activity.showing(now) {
+        if self.busy() || self.any_test_running() || self.media.running() || self.activity.showing(now) {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
     }
