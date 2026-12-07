@@ -8,6 +8,14 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.5.0] - 2026-12-07
+
+### Ajouté
+- Disques sans données SMART (cartes SD et CompactFlash, clés USB, boîtiers USB non reconnus) : au lieu de « Inconnu », vérification automatique de la mémoire par relecture de 64 zones réparties sur tout le support (lecture seule, quelques secondes, droits administrateur), avec un verdict bon / à surveiller / critique.
+
+### Modifié
+- Analyse des cartes mémoire : une zone lente n'est comptée que si elle reste lente à une seconde lecture (évite les fausses alertes dues à un ralentissement passager du système).
+
 ## [0.4.0] - 2026-12-06
 
 ### Ajouté

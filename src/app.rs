@@ -209,6 +209,8 @@ pub struct App {
     pub entries: Vec<Entry>,
     /// Page « Cartes mémoire » (liste des supports, test de lecture en cours, résultat).
     pub media: crate::ui::media::MediaPage,
+    /// Vérification rapide de la mémoire des disques sans données SMART.
+    pub quick: crate::quick_check::QuickChecks,
     /// Au moins une lecture terminée (distingue « aucun disque » de « pas encore lu »).
     pub loaded: bool,
     refresh_rx: Option<Receiver<Refresh>>,
@@ -264,6 +266,7 @@ impl App {
             setup_error: None,
             entries: vec![],
             media: Default::default(),
+            quick: Default::default(),
             loaded: false,
             refresh_rx: None,
             demo,
@@ -298,6 +301,8 @@ impl App {
         });
         self.refresh_rx = Some(rx);
         self.last_refresh = now;
+        // Disques relus (carte changée…) : les vérifications de la mémoire sont refaites.
+        self.quick.clear();
         self.logo.start(now);
     }
 
@@ -365,7 +370,9 @@ impl App {
     pub fn needs_admin(&self) -> bool {
         !self.elevated
             && (self.entries.iter().any(|e| matches!(e.result, Err(Error::NeedsAdmin)))
-                || (self.loaded && self.entries.is_empty() && self.setup_error.is_none()))
+                || (self.loaded && self.entries.is_empty() && self.setup_error.is_none())
+                // La vérification directe de la mémoire (disques sans SMART) lit le disque brut.
+                || self.entries.iter().any(crate::quick_check::needs_check))
     }
 
     pub fn start_test(&mut self, kind: TestKind) {
@@ -755,6 +762,9 @@ impl eframe::App for App {
         }
 
         self.media.poll();
+        if !self.busy() {
+            self.quick.poll(&mut self.entries, self.elevated, ctx);
+        }
         ui_kit::content(ctx, false, |ui| match self.section {
             Section::Overview => crate::ui::overview::show(self, ui),
             Section::Details => crate::ui::details::show(self, ui),
@@ -766,7 +776,7 @@ impl eframe::App for App {
         self.kit_windows(ctx);
         self.toasts.show(ctx);
         self.zones.end_frame(ctx);
-        if self.busy() || self.any_test_running() || self.media.running() || self.activity.showing(now) {
+        if self.busy() || self.any_test_running() || self.media.running() || self.quick.running() || self.activity.showing(now) {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
     }

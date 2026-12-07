@@ -1,6 +1,6 @@
 //! Détail d'un disque : identité, bilan complet, compteurs NVMe ou attributs ATA.
 
-use super::{info_row, level_style, state_banners, verdict};
+use super::{info_row, level_style, quick_status, state_banners, verdict};
 use crate::app::App;
 use crate::health::assess;
 use crate::report::{self, reason_text, Options};
@@ -11,10 +11,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     let Some(entry) = app.entries.get(app.selected) else { return };
-    let disk = match &entry.result {
-        Ok(d) => d.clone(),
-        Err(e) => {
+    let disk = match (&entry.result, app.quick.state(&entry.dev.name)) {
+        (Ok(d), _) => d.clone(),
+        // smartctl n'a rien pu lire, mais la mémoire a été vérifiée : bilan de la lecture.
+        (Err(e), Some(crate::quick_check::State::Done(rc))) => {
+            ui_kit::banner(ui, ui_kit::Tone::Info, &entry.dev.name, Some(&app.error_text(e)));
+            let mut d = crate::quick_check::as_disk(rc);
+            d.device = Some(entry.dev.clone());
+            d
+        }
+        (Err(e), _) => {
             ui_kit::banner(ui, ui_kit::Tone::Warning, &entry.dev.name, Some(&app.error_text(e)));
+            quick_status(app, ui, entry);
             return;
         }
     };
@@ -36,7 +44,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ui.label(ui_kit::icons::rich(icon, 14.0).color(color));
                 ui.label(Text::Body.rich(reason_text(&lang, r)).color(tk::TEXT_PRIMARY));
             });
-        }
+        }        quick_status(app, ui, entry);
     });
 
     // ── Identité et usage ───────────────────────────────────────────────────────

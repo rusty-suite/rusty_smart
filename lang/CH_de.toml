@@ -98,6 +98,10 @@ critical = "Kritisch"
 unknown = "Unbekannt"
 
 [reason]
+read_ok = "Speicher fehlerfrei gelesen ({zones} Bereiche über den ganzen Datenträger verteilt)."
+read_full_ok = "Die ganze Oberfläche wurde fehlerfrei gelesen."
+read_slow = "{count} ungewöhnlich langsame Bereiche: Datenträger abgenutzt, sichern Sie Ihre Daten."
+read_bad = "{count} unlesbare Sektoren: Datenträger defekt, sichern Sie Ihre Daten und ersetzen Sie ihn."
 windows_predict_failure = "Der Treiber kündigt einen baldigen Ausfall dieses Datenträgers an: Sichern Sie Ihre Daten."
 windows_disk_errors = "{count} Datenträgerfehler im Windows-Protokoll (fehlerhafte Blöcke, Hardwarefehler)."
 windows_resets = "{count} Zurücksetzung(en) oder Zeitüberschreitung(en) im Windows-Protokoll."
@@ -246,3 +250,9 @@ speed_value = "min. {min} · Ø {avg} · max. {max} MB/s"
 bad = "Unlesbare Sektoren"
 slow = "Langsame Bereiche (Blöcke zu 1 MB)"
 bad_list = "Erste unlesbare Sektoren (Sektornummer)"
+
+[quick]
+running = "Speicher wird geprüft (nur lesen)…"
+pending = "Speicherprüfung ausstehend…"
+needs_admin = "Keine SMART-Daten: als Administrator neu starten, um den Speicher zu prüfen (nur lesen)."
+failed = "Keine SMART-Daten und direktes Lesen nicht möglich: Datenträger entfernt oder gesperrt?"
