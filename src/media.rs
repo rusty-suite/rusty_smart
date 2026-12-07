@@ -258,6 +258,129 @@ pub fn list() -> Vec<Media> {
     imp::list()
 }
 
+/// Zones lues par la vérification rapide d'un disque sans SMART.
+pub const QUICK_ZONES: usize = 64;
+
+/// Résultat d'une vérification de la mémoire, gardé avec le disque (bilan, rapport).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct ReadCheck {
+    /// Zones lues (vérification rapide) ; 0 : toute la surface.
+    pub zones: usize,
+    pub bytes_read: u64,
+    pub bad_sectors: u64,
+    pub slow_blocks: u64,
+    /// Vitesse moyenne (Mo/s).
+    pub avg_speed: f64,
+}
+
+impl ReadCheck {
+    pub fn from_report(r: &ScanReport, zones: usize) -> Self {
+        ReadCheck { zones, bytes_read: r.read, bad_sectors: r.bad_sectors, slow_blocks: r.slow_blocks, avg_speed: r.avg_speed }
+    }
+
+    pub fn verdict(&self) -> Verdict {
+        ScanReport { read: self.bytes_read, bad_sectors: self.bad_sectors, slow_blocks: self.slow_blocks, ..Default::default() }.verdict()
+    }
+}
+
+/// Positions des `zones` blocs lus par une vérification rapide : le début, la fin et des
+/// zones régulièrement réparties entre les deux (multiples de `BLOCK`).
+pub fn sample_offsets(size: u64, zones: usize) -> Vec<u64> {
+    let blocks = size / BLOCK;
+    if blocks == 0 {
+        return vec![0];
+    }
+    let n = (zones as u64).min(blocks).max(1);
+    let mut v: Vec<u64> = (0..n).map(|i| if n == 1 { 0 } else { i * (blocks - 1) / (n - 1) * BLOCK }).collect();
+    v.dedup();
+    v
+}
+
+/// Vérification rapide : seulement les blocs de `offsets` (voir [`sample_offsets`]), avec la
+/// même recherche des secteurs illisibles que [`read_scan`]. Lecture seule.
+pub fn sample_scan<D: Read + Seek>(dev: &mut D, size: u64, sector: u64, offsets: &[u64], cancel: &AtomicBool) -> ScanReport {
+    let start = Instant::now();
+    let sector = if sector == 0 || !BLOCK.is_multiple_of(sector) { SECTOR } else { sector };
+    let mut report = ScanReport { size, sector, ..Default::default() };
+    let mut buf = vec![0u8; BLOCK as usize];
+    // (zone, longueur, vitesse) des zones lues sans erreur.
+    let mut speeds: Vec<(u64, usize, f64)> = Vec::new();
+    for &offset in offsets {
+        if cancel.load(Ordering::Relaxed) {
+            report.cancelled = true;
+            break;
+        }
+        let len = BLOCK.min(size.saturating_sub(offset)) as usize;
+        if len == 0 {
+            continue;
+        }
+        let t = Instant::now();
+        let ok = dev.seek(SeekFrom::Start(offset)).is_ok() && dev.read_exact(&mut buf[..len]).is_ok();
+        if ok {
+            speeds.push((offset, len, len as f64 / t.elapsed().as_secs_f64().max(1e-6) / 1_000_000.0));
+        } else {
+            let mut one = vec![0u8; sector as usize];
+            let mut pos = offset;
+            while pos < offset + len as u64 {
+                if !(dev.seek(SeekFrom::Start(pos)).is_ok() && dev.read_exact(&mut one).is_ok()) {
+                    report.bad_sectors += 1;
+                    if report.bad_offsets.len() < MAX_BAD_KEPT {
+                        report.bad_offsets.push(pos);
+                    }
+                }
+                pos += sector;
+            }
+        }
+        report.read += len as u64;
+    }
+    if !speeds.is_empty() {
+        let speeds_only: Vec<f64> = speeds.iter().map(|z| z.2).collect();
+        report.avg_speed = speeds_only.iter().sum::<f64>() / speeds_only.len() as f64;
+        report.min_speed = speeds_only.iter().copied().fold(f64::INFINITY, f64::min);
+        report.max_speed = speeds_only.iter().copied().fold(0.0, f64::max);
+        // Zone lente : bien plus lente que la vitesse médiane des zones lues. Avec peu de
+        // zones, un seul ralentissement passager (système occupé, mise en veille du lecteur)
+        // pèserait plus de 1 % : chaque zone lente est relue une fois et n'est comptée que si
+        // elle reste lente.
+        let mut sorted = speeds_only;
+        sorted.sort_by(|a, b| a.total_cmp(b));
+        let limit = sorted[sorted.len() / 2] * SLOW_RATIO;
+        report.slow_blocks = speeds
+            .iter()
+            .filter(|(_, _, s)| *s < limit)
+            .filter(|&&(offset, len, _)| {
+                let t = Instant::now();
+                let ok = dev.seek(SeekFrom::Start(offset)).is_ok() && dev.read_exact(&mut buf[..len]).is_ok();
+                !ok || (len as f64 / t.elapsed().as_secs_f64().max(1e-6) / 1_000_000.0) < limit
+            })
+            .count() as u64;
+    }
+    report.seconds = start.elapsed().as_secs_f64();
+    report
+}
+
+/// Chemin de lecture directe d'un disque à partir du nom donné par smartctl :
+/// `/dev/sdb` (Linux) ; sous Windows, smartctl nomme `PhysicalDriveN` `/dev/sd` + lettre
+/// (`/dev/sda` = 0). `None` pour un nom non reconnu (NVMe, contrôleur RAID…).
+pub fn raw_path(smart_name: &str) -> Option<String> {
+    let letters = smart_name.strip_prefix("/dev/sd")?;
+    if letters.is_empty() || !letters.chars().all(|c| c.is_ascii_lowercase()) {
+        return None;
+    }
+    if cfg!(windows) {
+        // a..z = 0..25, aa = 26… (même numérotation que smartctl).
+        let n = letters.bytes().fold(0usize, |acc, b| acc * 26 + (b - b'a') as usize + 1) - 1;
+        Some(format!("\\\\.\\PhysicalDrive{n}"))
+    } else {
+        Some(smart_name.to_string())
+    }
+}
+
+/// Taille (octets) et taille de secteur d'un disque, lues sans droits particuliers.
+pub fn geometry(path: &str) -> Option<(u64, u64)> {
+    imp::geometry(path)
+}
+
 #[cfg(windows)]
 mod imp {
     use super::Media;
@@ -295,6 +418,25 @@ mod imp {
         }
         let end = buf[o..].iter().position(|&b| b == 0).map_or(buf.len(), |p| o + p);
         String::from_utf8_lossy(&buf[o..end]).trim().to_string()
+    }
+
+    /// Taille et taille de secteur d'un disque (accès 0 : propriétés seulement, sans droits).
+    pub fn geometry(path: &str) -> Option<(u64, u64)> {
+        let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+        let h = unsafe { CreateFileW(wide.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut()) };
+        if h == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut geo: DISK_GEOMETRY_EX = unsafe { std::mem::zeroed() };
+        let mut got = 0u32;
+        // SAFETY : tampon de la taille de la structure ; poignée fermée juste après.
+        let ok = unsafe { DeviceIoControl(h, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, std::ptr::null(), 0, &mut geo as *mut _ as _, std::mem::size_of::<DISK_GEOMETRY_EX>() as u32, &mut got, std::ptr::null_mut()) };
+        unsafe { CloseHandle(h) };
+        if ok == 0 || geo.DiskSize <= 0 {
+            return None;
+        }
+        let sector = if geo.Geometry.BytesPerSector > 0 { geo.Geometry.BytesPerSector as u64 } else { super::SECTOR };
+        Some((geo.DiskSize as u64, sector))
     }
 
     pub fn list() -> Vec<Media> {
@@ -346,6 +488,15 @@ mod imp {
 
     fn read(p: &Path) -> String {
         std::fs::read_to_string(p).map(|s| s.trim().to_string()).unwrap_or_default()
+    }
+
+    /// Taille et taille de secteur d'un disque (`/dev/sdb` → `/sys/block/sdb`).
+    pub fn geometry(path: &str) -> Option<(u64, u64)> {
+        let name = path.strip_prefix("/dev/")?;
+        let sys = Path::new("/sys/block").join(name);
+        let size = read(&sys.join("size")).parse::<u64>().ok()? * 512;
+        let sector = read(&sys.join("queue/logical_block_size")).parse::<u64>().unwrap_or(super::SECTOR);
+        (size > 0).then_some((size, sector))
     }
 
     pub fn list() -> Vec<Media> {
@@ -447,6 +598,38 @@ mod tests {
             Ok(mut f) => println!("{:?}", read_scan(&mut f, m.size.min(64 * BLOCK), m.sector, &AtomicBool::new(false), |_| {})),
             Err(e) => println!("ouverture impossible : {e} ({:?})", e.kind()),
         }
+    }
+
+    #[test]
+    fn samples_cover_start_middle_and_end() {
+        let size = 100 * BLOCK;
+        let v = sample_offsets(size, 5);
+        assert_eq!(v, vec![0, 24 * BLOCK, 49 * BLOCK, 74 * BLOCK, 99 * BLOCK]);
+        assert_eq!(sample_offsets(3 * BLOCK, 64).len(), 3);
+        assert_eq!(sample_offsets(100, 64), vec![0]);
+    }
+
+    #[test]
+    fn quick_check_finds_bad_sectors_in_sampled_zones() {
+        let size = 10 * BLOCK;
+        let offsets = sample_offsets(size, 10);
+        let bad = vec![9 * BLOCK + 5 * SECTOR];
+        let mut dev = Faulty { data: Cursor::new(vec![0u8; size as usize]), bad: bad.clone() };
+        let r = sample_scan(&mut dev, size, SECTOR, &offsets, &AtomicBool::new(false));
+        assert_eq!((r.bad_sectors, r.bad_offsets.clone(), r.read), (1, bad, size));
+        assert_eq!(ReadCheck::from_report(&r, 10).verdict(), Verdict::Failing);
+        let mut ok = Cursor::new(vec![0u8; size as usize]);
+        assert_eq!(ReadCheck::from_report(&sample_scan(&mut ok, size, SECTOR, &offsets, &AtomicBool::new(false)), 10).verdict(), Verdict::Good);
+    }
+
+    #[test]
+    fn smartctl_names_map_to_raw_devices() {
+        let expect = |n: usize, linux: &str| if cfg!(windows) { format!("\\\\.\\PhysicalDrive{n}") } else { linux.to_string() };
+        assert_eq!(raw_path("/dev/sda"), Some(expect(0, "/dev/sda")));
+        assert_eq!(raw_path("/dev/sdc"), Some(expect(2, "/dev/sdc")));
+        assert_eq!(raw_path("/dev/sdab"), Some(expect(27, "/dev/sdab")));
+        assert_eq!(raw_path("/dev/nvme0"), None);
+        assert_eq!(raw_path("/dev/sd1"), None);
     }
 
     #[test]

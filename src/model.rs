@@ -114,6 +114,9 @@ pub struct Disk {
     /// Données limitées fournies par Windows (smartctl n'a pas pu lire le disque) :
     /// pas d'attributs détaillés ni d'auto-tests. Voir `windows_health`.
     pub windows_source: Option<WindowsSource>,
+    /// Vérification de la mémoire par lecture directe (disque sans données SMART : cartes
+    /// SD / CompactFlash, clés, boîtiers USB) : remplace le verdict « inconnu ».
+    pub read_check: Option<crate::media::ReadCheck>,
     /// Compléments fournis par Windows (compteurs, prédiction de panne, journal système).
     pub windows: Option<WindowsExtra>,
 }
