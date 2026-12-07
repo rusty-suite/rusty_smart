@@ -98,6 +98,10 @@ critical = "Critique"
 unknown = "Inconnu"
 
 [reason]
+read_ok = "Mémoire relue sans erreur ({zones} zones réparties sur tout le support)."
+read_full_ok = "Toute la surface a été relue sans erreur."
+read_slow = "{count} zones anormalement lentes : support fatigué, sauvegardez vos données."
+read_bad = "{count} secteurs illisibles : le support est défaillant, sauvegardez vos données et remplacez-le."
 windows_predict_failure = "Le pilote annonce une panne prochaine de ce disque : sauvegardez vos données."
 windows_disk_errors = "{count} erreur(s) de disque dans le journal de Windows (blocs défectueux, erreurs matérielles)."
 windows_resets = "{count} réinitialisation(s) ou délai(s) dépassé(s) dans le journal de Windows."
@@ -246,3 +250,9 @@ speed_value = "min. {min} · moy. {avg} · max. {max} MB/s"
 bad = "Secteurs illisibles"
 slow = "Zones lentes (blocs de 1 MB)"
 bad_list = "Premiers secteurs illisibles (numéro de secteur)"
+
+[quick]
+running = "Vérification de la mémoire en cours (lecture seule)…"
+pending = "Vérification de la mémoire en attente…"
+needs_admin = "Pas de données SMART : relancez en administrateur pour vérifier la mémoire (lecture seule)."
+failed = "Pas de données SMART et lecture directe impossible : support retiré ou verrouillé ?"

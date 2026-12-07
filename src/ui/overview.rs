@@ -1,6 +1,6 @@
 //! Vue d'ensemble : une carte par disque avec son verdict et la raison principale.
 
-use super::{level_style, state_banners, verdict};
+use super::{level_style, quick_status, state_banners, verdict};
 use crate::app::{App, Section};
 use crate::health::assess;
 use crate::report::{human_bytes, kind_text, reason_text};
@@ -69,14 +69,35 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 if !facts.is_empty() {
                     ui.label(Text::Caption.rich(facts.join(" · ")).color(tk::TEXT_SECONDARY));
                 }
+                quick_status(app, ui, entry);
             }
             Err(e) => {
-                ui.label(Text::Heading.rich(&entry.dev.name).color(tk::TEXT_PRIMARY));
-                let (color, icon) = level_style(crate::health::Level::Unknown);
+                // smartctl n'a rien pu lire ; la vérification de la mémoire donne quand même
+                // un verdict quand elle a pu se faire.
+                let checked = match app.quick.state(&entry.dev.name) {
+                    Some(crate::quick_check::State::Done(rc)) => Some(assess(&crate::quick_check::as_disk(rc))),
+                    _ => None,
+                };
+                ui.horizontal(|ui| {
+                    ui.label(Text::Heading.rich(&entry.dev.name).color(tk::TEXT_PRIMARY));
+                    if let Some(a) = &checked {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| verdict(ui, app, a.level));
+                    }
+                });
+                let level = checked.as_ref().map_or(crate::health::Level::Unknown, |a| a.level);
+                let (color, icon) = level_style(level);
                 ui.horizontal(|ui| {
                     ui.label(ui_kit::icons::rich(icon, 12.0).color(color));
                     ui.label(Text::Caption.rich(app.error_text(e)).color(tk::TEXT_SECONDARY));
                 });
+                for r in checked.iter().flat_map(|a| a.reasons.iter()).filter(|r| matches!(r.key, "reason.read_ok" | "reason.read_full_ok" | "reason.read_slow" | "reason.read_bad")) {
+                    let (color, icon) = level_style(r.level);
+                    ui.horizontal(|ui| {
+                        ui.label(ui_kit::icons::rich(icon, 12.0).color(color));
+                        ui.label(Text::Caption.rich(reason_text(&app.lang, r)).color(tk::TEXT_PRIMARY));
+                    });
+                }
+                quick_status(app, ui, entry);
             }
         });
     }

@@ -98,6 +98,10 @@ critical = "Critical"
 unknown = "Unknown"
 
 [reason]
+read_ok = "Memory read back without errors ({zones} zones spread over the whole medium)."
+read_full_ok = "The whole surface was read back without errors."
+read_slow = "{count} abnormally slow zones: the medium is wearing out, back up your data."
+read_bad = "{count} unreadable sectors: the medium is failing, back up your data and replace it."
 windows_predict_failure = "The driver announces an upcoming failure of this disk: back up your data."
 windows_disk_errors = "{count} disk error(s) in the Windows log (bad blocks, hardware errors)."
 windows_resets = "{count} reset(s) or timeout(s) in the Windows log."
@@ -246,3 +250,9 @@ speed_value = "min {min} · avg {avg} · max {max} MB/s"
 bad = "Unreadable sectors"
 slow = "Slow areas (1 MB blocks)"
 bad_list = "First unreadable sectors (sector number)"
+
+[quick]
+running = "Checking the memory (read-only)…"
+pending = "Memory check pending…"
+needs_admin = "No SMART data: restart as administrator to check the memory (read-only)."
+failed = "No SMART data and direct reading failed: medium removed or locked?"

@@ -171,6 +171,21 @@ pub fn assess(d: &Disk) -> Assessment {
         }
     }
 
+    // Disque sans données SMART mais mémoire relue (vérification directe) : le résultat de la
+    // lecture donne le verdict ; « SMART indisponible » reste affiché comme simple information.
+    if let Some(rc) = &d.read_check {
+        for r in reasons.iter_mut().filter(|r| r.level == Level::Unknown) {
+            r.level = Level::Good;
+        }
+        let zones = rc.zones.to_string();
+        match rc.verdict() {
+            crate::media::Verdict::Failing => reasons.push(Reason { level: Level::Critical, key: "reason.read_bad", args: vec![("count", rc.bad_sectors.to_string())] }),
+            crate::media::Verdict::Degraded => reasons.push(Reason { level: Level::Warning, key: "reason.read_slow", args: vec![("count", rc.slow_blocks.to_string())] }),
+            crate::media::Verdict::Good if rc.zones == 0 => reasons.push(Reason { level: Level::Good, key: "reason.read_full_ok", args: vec![] }),
+            crate::media::Verdict::Good => reasons.push(Reason { level: Level::Good, key: "reason.read_ok", args: vec![("zones", zones)] }),
+        }
+    }
+
     let level = reasons.iter().map(|r| r.level).max().unwrap_or(Level::Good);
     // « Inconnu » seul ne doit pas masquer un verdict positif du disque.
     let level = if level == Level::Unknown && d.smart_passed == Some(true) { Level::Good } else { level };
@@ -206,6 +221,22 @@ mod tests {
             prefailure: false,
             when_failed: String::new(),
         }
+    }
+
+    /// Sans SMART : « inconnu » ; mémoire relue : bon, à surveiller ou critique selon la lecture.
+    #[test]
+    fn read_check_replaces_unknown() {
+        use crate::media::ReadCheck;
+        let mut d = Disk { smart_available: Some(false), ..Default::default() };
+        assert_eq!(assess(&d).level, Level::Unknown);
+        d.read_check = Some(ReadCheck { zones: 64, bytes_read: 64 << 20, bad_sectors: 0, slow_blocks: 0, avg_speed: 40.0 });
+        let a = assess(&d);
+        assert_eq!(a.level, Level::Good);
+        assert!(a.reasons.iter().any(|r| r.key == "reason.read_ok") && a.reasons.iter().any(|r| r.key == "reason.smart_unavailable"));
+        d.read_check = Some(ReadCheck { zones: 64, bytes_read: 64 << 20, bad_sectors: 3, slow_blocks: 0, avg_speed: 40.0 });
+        assert_eq!(assess(&d).level, Level::Critical);
+        d.read_check = Some(ReadCheck { zones: 0, bytes_read: 200 << 20, bad_sectors: 0, slow_blocks: 50, avg_speed: 40.0 });
+        assert_eq!(assess(&d).level, Level::Warning);
     }
 
     #[test]

@@ -98,6 +98,10 @@ critical = "Critico"
 unknown = "Sconosciuto"
 
 [reason]
+read_ok = "Memoria riletta senza errori ({zones} zone distribuite su tutto il supporto)."
+read_full_ok = "L'intera superficie è stata riletta senza errori."
+read_slow = "{count} zone anormalmente lente: supporto usurato, salvate i vostri dati."
+read_bad = "{count} settori illeggibili: il supporto è guasto, salvate i vostri dati e sostituitelo."
 windows_predict_failure = "Il driver annuncia un guasto imminente di questo disco: salvate i vostri dati."
 windows_disk_errors = "{count} errore/i del disco nel registro di Windows (blocchi difettosi, errori hardware)."
 windows_resets = "{count} reimpostazione/i o tempo/i scaduto/i nel registro di Windows."
@@ -246,3 +250,9 @@ speed_value = "min. {min} · media {avg} · max. {max} MB/s"
 bad = "Settori illeggibili"
 slow = "Zone lente (blocchi da 1 MB)"
 bad_list = "Primi settori illeggibili (numero di settore)"
+
+[quick]
+running = "Verifica della memoria in corso (sola lettura)…"
+pending = "Verifica della memoria in attesa…"
+needs_admin = "Nessun dato SMART: riavviate come amministratore per verificare la memoria (sola lettura)."
+failed = "Nessun dato SMART e lettura diretta impossibile: supporto rimosso o bloccato?"

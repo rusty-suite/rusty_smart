@@ -15,6 +15,7 @@ mod media;
 mod model;
 mod pdf;
 mod privilege;
+mod quick_check;
 mod report;
 mod smartctl;
 mod ui;

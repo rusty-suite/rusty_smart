@@ -68,6 +68,32 @@ pub fn state_banners(app: &mut App, ui: &mut egui::Ui) -> bool {
     false
 }
 
+/// État de la vérification de la mémoire d'un disque sans SMART (en cours, droits
+/// nécessaires, lecture impossible). Rien une fois le résultat connu : il figure alors dans
+/// le bilan.
+pub fn quick_status(app: &App, ui: &mut egui::Ui, entry: &crate::app::Entry) {
+    use crate::quick_check::State;
+    if !crate::quick_check::needs_check(entry) {
+        return;
+    }
+    let key = match app.quick.state(&entry.dev.name) {
+        Some(State::Done(_)) => return,
+        Some(State::Running) => "quick.running",
+        Some(State::Failed(crate::media::ScanError::Open(_))) => "quick.failed",
+        Some(State::Failed(crate::media::ScanError::NeedsAdmin)) => "quick.needs_admin",
+        None if !app.elevated => "quick.needs_admin",
+        None => "quick.pending",
+    };
+    ui.horizontal(|ui| {
+        if key == "quick.running" {
+            ui.spinner();
+        } else {
+            ui.label(ui_kit::icons::rich(ui_kit::icons::phosphor::INFO, 12.0).color(tk::TEXT_MUTED));
+        }
+        ui.label(Text::Caption.rich(app.lang.t(key)).color(tk::TEXT_SECONDARY));
+    });
+}
+
 /// Ligne « libellé : valeur » d'une grille d'informations.
 pub fn info_row(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.label(Text::Label.rich(label).color(tk::TEXT_SECONDARY));
