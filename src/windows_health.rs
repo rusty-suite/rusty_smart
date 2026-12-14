@@ -177,6 +177,9 @@ pub fn intel_rst_present() -> bool {
 }
 
 /// Noms lisibles des valeurs numériques de WMI (mêmes noms que ceux de Windows).
+// Fonctions pures testées partout, appelées seulement sous Windows (un avertissement
+// « jamais utilisé » fait planter rustc 1.94 sous Linux).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn bus_name(v: u16) -> String {
     match v {
         1 => "SCSI",
@@ -198,6 +201,9 @@ pub fn bus_name(v: u16) -> String {
     .to_string()
 }
 
+// Fonctions pures testées partout, appelées seulement sous Windows (un avertissement
+// « jamais utilisé » fait planter rustc 1.94 sous Linux).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn media_name(v: u16) -> String {
     match v {
         3 => "HDD",
@@ -240,6 +246,9 @@ pub fn operational_name(v: u16) -> String {
 }
 
 /// Fournisseurs du journal système suivis (pilotes de stockage, NTFS).
+// Fonctions pures testées partout, appelées seulement sous Windows (un avertissement
+// « jamais utilisé » fait planter rustc 1.94 sous Linux).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub const EVENT_PROVIDERS: &[&str] = &["disk", "stornvme", "storahci", "storport", "iaStorVD", "iaStorAC", "iaStorA", "Ntfs"];
 
 /// Une entrée « disk » ne compte que si elle nomme ce disque (`Harddisk<index>` suivi
@@ -271,6 +280,9 @@ pub fn event_fields(xml: &str) -> Option<(String, u32, String)> {
 }
 
 /// Date du journal (UTC, ISO 8601) en heure locale « AAAA-MM-JJ HH:MM ».
+// Fonctions pures testées partout, appelées seulement sous Windows (un avertissement
+// « jamais utilisé » fait planter rustc 1.94 sous Linux).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn local_time(iso: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(iso)
         .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
