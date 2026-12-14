@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.5.1] - 2026-12-14
+
 ### Corrigé
 - Le programme ne lance plus PowerShell ni `net session`, lancements qui faisaient réagir les antivirus. Sous Windows, la santé des disques est lue par WMI (disques physiques, compteurs de fiabilité, prédiction de panne, pilote Intel RST) et par l'API du journal système. Le test et la demande des droits d'administration passent par le kit (`rusty_core::elevate`).
 
