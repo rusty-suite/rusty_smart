@@ -11,6 +11,11 @@
 //! externe n'est lancé (un ancien passage par PowerShell faisait réagir les antivirus).
 //! Les compteurs demandent les droits administrateur, comme smartctl.
 
+// Module propre à Windows : sous Linux seuls les bouchons (`query`, `intel_rst_present`)
+// servent. Le reste y est du code mort, et l'avertissement « jamais utilisé » fait planter
+// rustc 1.94 (erreur interne du compilateur) : il est donc désactivé hors Windows.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use crate::model::{DeviceRef, DiskEvent, Disk, EventKind, NvmeHealth, WindowsExtra, WindowsSource};
 
 /// Valeurs lues dans Windows (champs absents = inconnus).
@@ -177,9 +182,6 @@ pub fn intel_rst_present() -> bool {
 }
 
 /// Noms lisibles des valeurs numériques de WMI (mêmes noms que ceux de Windows).
-// Fonctions pures testées partout, appelées seulement sous Windows : compilées pour
-// Windows et pour les tests (sous Linux, leur analyse fait planter rustc 1.94).
-#[cfg(any(windows, test))]
 pub fn bus_name(v: u16) -> String {
     match v {
         1 => "SCSI",
@@ -201,9 +203,6 @@ pub fn bus_name(v: u16) -> String {
     .to_string()
 }
 
-// Fonctions pures testées partout, appelées seulement sous Windows : compilées pour
-// Windows et pour les tests (sous Linux, leur analyse fait planter rustc 1.94).
-#[cfg(any(windows, test))]
 pub fn media_name(v: u16) -> String {
     match v {
         3 => "HDD",
@@ -246,9 +245,6 @@ pub fn operational_name(v: u16) -> String {
 }
 
 /// Fournisseurs du journal système suivis (pilotes de stockage, NTFS).
-// Fonctions pures testées partout, appelées seulement sous Windows : compilées pour
-// Windows et pour les tests (sous Linux, leur analyse fait planter rustc 1.94).
-#[cfg(any(windows, test))]
 pub const EVENT_PROVIDERS: &[&str] = &["disk", "stornvme", "storahci", "storport", "iaStorVD", "iaStorAC", "iaStorA", "Ntfs"];
 
 /// Une entrée « disk » ne compte que si elle nomme ce disque (`Harddisk<index>` suivi
@@ -280,9 +276,6 @@ pub fn event_fields(xml: &str) -> Option<(String, u32, String)> {
 }
 
 /// Date du journal (UTC, ISO 8601) en heure locale « AAAA-MM-JJ HH:MM ».
-// Fonctions pures testées partout, appelées seulement sous Windows : compilées pour
-// Windows et pour les tests (sous Linux, leur analyse fait planter rustc 1.94).
-#[cfg(any(windows, test))]
 pub fn local_time(iso: &str) -> String {
     chrono::DateTime::parse_from_rfc3339(iso)
         .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
