@@ -8,6 +8,9 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Corrigé
+- Compilation Linux : le compilateur Rust 1.94 plantait (erreur interne) sur le code propre à Windows inutilisé sous Linux ; l'avertissement « code mort » est désactivé pour ce module hors Windows.
+
 ## [0.5.1] - 2026-12-14
 
 ### Corrigé
