@@ -109,23 +109,6 @@ pub fn read_demo(dir: PathBuf) -> Refresh {
     Refresh { smartctl: Err(Error::NotFound), version: "demo".into(), entries, scan_error: None }
 }
 
-/// Pilote Intel RST (VMD ou RAID) présent : explique un disque illisible.
-fn intel_rst_present() -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let script = "[bool](Get-CimInstance Win32_SCSIController | Where-Object { $_.DriverName -like 'iaStor*' })";
-        std::process::Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", script])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim().eq_ignore_ascii_case("true"))
-    }
-    #[cfg(not(windows))]
-    false
-}
-
 /// Lecture de tous les disques (exécutée hors du fil de l'interface).
 fn read_all(data_dir: PathBuf) -> Refresh {
     let sc = match Smartctl::locate(&data_dir) {
@@ -150,7 +133,7 @@ fn read_all(data_dir: PathBuf) -> Refresh {
                 // données limitées de Windows, sinon explication claire.
                 Err(e) if e != Error::NeedsAdmin => match crate::windows_health::drive_index(&dev.name).and_then(crate::windows_health::query) {
                     Some(h) => Ok(crate::windows_health::to_disk(&h, &dev)),
-                    None if intel_rst_present() => Err(Error::IntelRst),
+                    None if crate::windows_health::intel_rst_present() => Err(Error::IntelRst),
                     None => Err(e),
                 },
                 other => other,
