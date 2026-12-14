@@ -11,6 +11,11 @@
 //! externe n'est lancé (un ancien passage par PowerShell faisait réagir les antivirus).
 //! Les compteurs demandent les droits administrateur, comme smartctl.
 
+// Module propre à Windows : sous Linux seuls les bouchons (`query`, `intel_rst_present`)
+// servent. Le reste y est du code mort, et l'avertissement « jamais utilisé » fait planter
+// rustc 1.94 (erreur interne du compilateur) : il est donc désactivé hors Windows.
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use crate::model::{DeviceRef, DiskEvent, Disk, EventKind, NvmeHealth, WindowsExtra, WindowsSource};
 
 /// Valeurs lues dans Windows (champs absents = inconnus).
