@@ -6,12 +6,14 @@
 //! heures de fonctionnement, erreurs non corrigées. Les attributs SMART détaillés et les
 //! auto-tests restent indisponibles ; l'interface l'indique.
 //!
-//! Lecture seule (`Get-PhysicalDisk`, `Get-StorageReliabilityCounter`) ; les compteurs
-//! demandent les droits administrateur, comme smartctl.
+//! Lecture seule, par l'API de Windows : WMI (disques physiques, compteurs de fiabilité,
+//! prédiction de panne du pilote) et journal système (`EvtQuery`). Aucun programme
+//! externe n'est lancé (un ancien passage par PowerShell faisait réagir les antivirus).
+//! Les compteurs demandent les droits administrateur, comme smartctl.
 
 use crate::model::{DeviceRef, DiskEvent, Disk, EventKind, NvmeHealth, WindowsExtra, WindowsSource};
 
-/// Valeurs renvoyées par PowerShell (champs absents = inconnus).
+/// Valeurs lues dans Windows (champs absents = inconnus).
 #[derive(Debug, Default, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct WinHealth {
@@ -149,47 +151,7 @@ pub fn to_disk(h: &WinHealth, dev: &DeviceRef) -> Disk {
 /// Lit les valeurs de Windows pour le disque `index`. None : rien d'exploitable.
 #[cfg(windows)]
 pub fn query(index: u32) -> Option<WinHealth> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let script = format!(
-        r#"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$ErrorActionPreference='SilentlyContinue'
-$d = Get-PhysicalDisk | Where-Object {{ $_.DeviceId -eq '{index}' }} | Select-Object -First 1
-if (-not $d) {{ exit 3 }}
-$r = $d | Get-StorageReliabilityCounter
-$rst = [bool](Get-CimInstance Win32_SCSIController | Where-Object {{ $_.DriverName -like 'iaStor*' }})
-# Prédiction de panne du pilote, retrouvée par l'identifiant matériel du disque.
-$pf = $null
-$pnp = (Get-CimInstance Win32_DiskDrive | Where-Object {{ $_.Index -eq {index} }}).PNPDeviceID
-if ($pnp) {{
-  $st = Get-CimInstance -Namespace root\wmi -ClassName MSStorageDriver_FailurePredictStatus | Where-Object {{ $_.InstanceName -like ($pnp + '*') }} | Select-Object -First 1
-  if ($st) {{ $pf = [bool]$st.PredictFailure }}
-}}
-# Journal système, 30 jours : erreurs et avertissements des pilotes de stockage. Les
-# entrées « disk » ne comptent que si elles nomment ce disque (Harddisk{index}).
-$since = (Get-Date).AddDays(-30)
-$raw = Get-WinEvent -FilterHashtable @{{ LogName='System'; ProviderName=@('disk','stornvme','storahci','storport','iaStorVD','iaStorAC','iaStorA','Ntfs'); StartTime=$since }} -MaxEvents 1000
-$raw = @($raw | Where-Object {{ $_.Level -le 3 -and ($_.ProviderName -ne 'disk' -or $_.Message -match 'Harddisk{index}\D') }})
-$ev = @($raw | Group-Object ProviderName, Id | ForEach-Object {{ [pscustomobject]@{{ Provider=$_.Group[0].ProviderName; Id=$_.Group[0].Id; Count=$_.Count; Last=$_.Group[0].TimeCreated.ToString('yyyy-MM-dd HH:mm') }} }})
-[pscustomobject]@{{ Name=$d.FriendlyName; Serial=$d.SerialNumber; Firmware=$d.FirmwareVersion; Size=[uint64]$d.Size;
-  Bus=[string]$d.BusType; Media=[string]$d.MediaType; Health=[string]$d.HealthStatus; Operational=[string]$d.OperationalStatus;
-  Temp=$r.Temperature; TempMax=$r.TemperatureMax; Wear=$r.Wear; Hours=$r.PowerOnHours; Cycles=$r.StartStopCycleCount;
-  ReadErr=$r.ReadErrorsUncorrected; WriteErr=$r.WriteErrorsUncorrected;
-  ReadErrTotal=$r.ReadErrorsTotal; ReadErrCorrected=$r.ReadErrorsCorrected; WriteErrTotal=$r.WriteErrorsTotal; WriteErrCorrected=$r.WriteErrorsCorrected;
-  ReadLatMax=$r.ReadLatencyMax; WriteLatMax=$r.WriteLatencyMax; FlushLatMax=$r.FlushLatencyMax;
-  Manufactured=[string]$r.ManufactureDate; LoadUnload=$r.LoadUnloadCycleCount;
-  PredictFailure=$pf; Events=$ev; IntelRst=$rst }} | ConvertTo-Json -Compress -Depth 4"#
-    );
-    let out = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        log::warn!("Disque {index} : Windows ne donne aucune information (code {:?})", out.status.code());
-        return None;
-    }
-    let h: WinHealth = serde_json::from_slice(&out.stdout).map_err(|e| log::warn!("Réponse de Windows illisible : {e}")).ok()?;
+    let h = native::read(index)?;
     // Sans aucune valeur de santé, l'affichage n'apporterait rien de plus que l'erreur.
     let useful = h.health.is_some() || h.temp.is_some() || h.wear.is_some() || h.hours.is_some();
     log::info!(
@@ -202,6 +164,304 @@ $ev = @($raw | Group-Object ProviderName, Id | ForEach-Object {{ [pscustomobject
     useful.then_some(h)
 }
 
+/// Pilote Intel RST (VMD ou RAID) présent sur un contrôleur de stockage (WMI) : explique
+/// un disque que smartctl ne peut pas lire.
+#[cfg(windows)]
+pub fn intel_rst_present() -> bool {
+    native::intel_rst()
+}
+
+#[cfg(not(windows))]
+pub fn intel_rst_present() -> bool {
+    false
+}
+
+/// Noms lisibles des valeurs numériques de WMI (mêmes noms que ceux de Windows).
+pub fn bus_name(v: u16) -> String {
+    match v {
+        1 => "SCSI",
+        2 => "ATAPI",
+        3 => "ATA",
+        6 => "Fibre Channel",
+        7 => "USB",
+        8 => "RAID",
+        9 => "iSCSI",
+        10 => "SAS",
+        11 => "SATA",
+        12 => "SD",
+        13 => "MMC",
+        15 => "File Backed Virtual",
+        16 => "Storage Spaces",
+        17 => "NVMe",
+        _ => "Unknown",
+    }
+    .to_string()
+}
+
+pub fn media_name(v: u16) -> String {
+    match v {
+        3 => "HDD",
+        4 => "SSD",
+        5 => "SCM",
+        _ => "Unspecified",
+    }
+    .to_string()
+}
+
+pub fn health_name(v: u16) -> String {
+    match v {
+        0 => "Healthy",
+        1 => "Warning",
+        2 => "Unhealthy",
+        _ => "Unknown",
+    }
+    .to_string()
+}
+
+pub fn operational_name(v: u16) -> String {
+    match v {
+        2 => "OK".into(),
+        3 => "Degraded".into(),
+        5 => "Predictive Failure".into(),
+        6 => "Error".into(),
+        10 => "Stopped".into(),
+        11 => "In Service".into(),
+        12 => "No Contact".into(),
+        13 => "Lost Communication".into(),
+        0xD00D => "Starting".into(),
+        0xD00E => "Stopping".into(),
+        0xD012 => "Failed Media".into(),
+        0xD013 => "Split".into(),
+        0xD014 => "Stale Metadata".into(),
+        0xD015 => "IO Error".into(),
+        0xD016 => "Unrecognized Metadata".into(),
+        n => n.to_string(),
+    }
+}
+
+/// Fournisseurs du journal système suivis (pilotes de stockage, NTFS).
+pub const EVENT_PROVIDERS: &[&str] = &["disk", "stornvme", "storahci", "storport", "iaStorVD", "iaStorAC", "iaStorA", "Ntfs"];
+
+/// Une entrée « disk » ne compte que si elle nomme ce disque (`Harddisk<index>` suivi
+/// d'autre chose qu'un chiffre : Harddisk1 ne doit pas compter pour Harddisk10).
+pub fn names_disk(xml: &str, index: u32) -> bool {
+    let tag = format!("Harddisk{index}");
+    xml.match_indices(&tag).any(|(i, _)| !xml[i + tag.len()..].chars().next().is_some_and(|c| c.is_ascii_digit()))
+}
+
+/// Champs d'une entrée du journal (XML rendu par Windows) : fournisseur, numéro, date.
+pub fn event_fields(xml: &str) -> Option<(String, u32, String)> {
+    let attr = |tag: &str, name: &str| -> Option<String> {
+        let start = xml.find(&format!("<{tag} "))?;
+        let rest = &xml[start..];
+        let end = rest.find('>')?;
+        let a = rest[..end].find(&format!("{name}='")).map(|i| (i, '\'')).or_else(|| rest[..end].find(&format!("{name}=\"")).map(|i| (i, '"')))?;
+        let v = &rest[a.0 + name.len() + 2..end];
+        Some(v[..v.find(a.1)?].to_string())
+    };
+    let provider = attr("Provider", "Name")?;
+    let id = {
+        let s = xml.find("<EventID")?;
+        let r = &xml[s..];
+        let a = r.find('>')? + 1;
+        r[a..a + r[a..].find('<')?].trim().parse().ok()?
+    };
+    let when = attr("TimeCreated", "SystemTime")?;
+    Some((provider, id, when))
+}
+
+/// Date du journal (UTC, ISO 8601) en heure locale « AAAA-MM-JJ HH:MM ».
+pub fn local_time(iso: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(iso)
+        .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_else(|_| iso.chars().take(16).collect::<String>().replace('T', " "))
+}
+
+/// Entrées regroupées par fournisseur et numéro (la plus récente d'abord en entrée).
+pub fn group_events(entries: &[(String, u32, String)]) -> Vec<RawEvent> {
+    let mut out: Vec<RawEvent> = Vec::new();
+    for (provider, id, when) in entries {
+        match out.iter_mut().find(|e| e.provider == *provider && e.id == *id) {
+            Some(e) => {
+                e.count += 1;
+                if *when > e.last {
+                    e.last = when.clone();
+                }
+            }
+            None => out.push(RawEvent { provider: provider.clone(), id: *id, count: 1, last: when.clone() }),
+        }
+    }
+    out
+}
+
+/// Accès à Windows (WMI par COM, journal par l'API Evt).
+#[cfg(windows)]
+mod native {
+    use super::*;
+    use serde::Deserialize;
+    use std::collections::HashMap;
+    use wmi::{COMLibrary, WMIConnection};
+
+    /// COM pour ce fil : initialisé ici, ou déjà initialisé par l'appelant.
+    fn com() -> Option<COMLibrary> {
+        // SAFETY : `assume_initialized` seulement si COM est déjà prêt sur ce fil
+        // (CoInitializeEx refusé pour un autre mode).
+        COMLibrary::new().ok().or_else(|| Some(unsafe { COMLibrary::assume_initialized() }))
+    }
+
+    fn connect(namespace: &str) -> Option<WMIConnection> {
+        WMIConnection::with_namespace_path(namespace, com()?).map_err(|e| log::warn!("WMI {namespace} : {e}")).ok()
+    }
+
+    #[derive(Deserialize, Debug)]
+    #[serde(rename_all = "PascalCase")]
+    struct PhysicalDisk {
+        #[serde(rename = "__Path")]
+        path: String,
+        friendly_name: Option<String>,
+        serial_number: Option<String>,
+        firmware_version: Option<String>,
+        size: Option<u64>,
+        bus_type: Option<u16>,
+        media_type: Option<u16>,
+        health_status: Option<u16>,
+        operational_status: Option<Vec<u16>>,
+    }
+
+    #[derive(Deserialize, Debug, Default)]
+    #[serde(rename_all = "PascalCase", default)]
+    struct Counter {
+        temperature: Option<i64>,
+        temperature_max: Option<i64>,
+        wear: Option<i64>,
+        power_on_hours: Option<u64>,
+        start_stop_cycle_count: Option<u64>,
+        read_errors_uncorrected: Option<u64>,
+        write_errors_uncorrected: Option<u64>,
+        read_errors_total: Option<u64>,
+        read_errors_corrected: Option<u64>,
+        write_errors_total: Option<u64>,
+        write_errors_corrected: Option<u64>,
+        read_latency_max: Option<u64>,
+        write_latency_max: Option<u64>,
+        flush_latency_max: Option<u64>,
+        manufacture_date: Option<String>,
+        load_unload_cycle_count: Option<u64>,
+    }
+
+    pub fn read(index: u32) -> Option<WinHealth> {
+        let storage = connect(r"root\Microsoft\Windows\Storage")?;
+        let disks: Vec<PhysicalDisk> = storage.raw_query(format!("SELECT * FROM MSFT_PhysicalDisk WHERE DeviceId = '{index}'")).map_err(|e| log::warn!("Disque {index} : {e}")).ok()?;
+        let d = disks.into_iter().next()?;
+        // Compteurs de fiabilité : demandent les droits administrateur (sinon absents).
+        let counter: Counter = storage
+            .raw_query::<Counter>(format!("ASSOCIATORS OF {{{}}} WHERE AssocClass = MSFT_PhysicalDiskToStorageReliabilityCounter", d.path))
+            .ok()
+            .and_then(|v| v.into_iter().next())
+            .unwrap_or_default();
+        Some(WinHealth {
+            name: d.friendly_name,
+            serial: d.serial_number,
+            firmware: d.firmware_version,
+            size: d.size,
+            bus: d.bus_type.map(bus_name),
+            media: d.media_type.map(media_name),
+            health: d.health_status.map(health_name),
+            operational: d.operational_status.map(|v| v.into_iter().map(operational_name).collect::<Vec<_>>().join(", ")),
+            temp: counter.temperature,
+            temp_max: counter.temperature_max,
+            wear: counter.wear,
+            hours: counter.power_on_hours,
+            cycles: counter.start_stop_cycle_count,
+            read_err: counter.read_errors_uncorrected,
+            write_err: counter.write_errors_uncorrected,
+            read_err_total: counter.read_errors_total,
+            read_err_corrected: counter.read_errors_corrected,
+            write_err_total: counter.write_errors_total,
+            write_err_corrected: counter.write_errors_corrected,
+            read_lat_max: counter.read_latency_max,
+            write_lat_max: counter.write_latency_max,
+            flush_lat_max: counter.flush_latency_max,
+            manufactured: counter.manufacture_date,
+            load_unload: counter.load_unload_cycle_count,
+            intel_rst: intel_rst(),
+            predict_failure: predict_failure(index),
+            events: events(index),
+        })
+    }
+
+    pub fn intel_rst() -> bool {
+        let Some(c) = connect(r"root\cimv2") else { return false };
+        c.raw_query::<HashMap<String, wmi::Variant>>("SELECT DriverName FROM Win32_SCSIController WHERE DriverName LIKE 'iaStor%'").is_ok_and(|v| !v.is_empty())
+    }
+
+    /// Prédiction de panne du pilote, retrouvée par l'identifiant matériel du disque.
+    fn predict_failure(index: u32) -> Option<bool> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Drive {
+            #[serde(rename = "PNPDeviceID")]
+            pnp: Option<String>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Status {
+            instance_name: String,
+            predict_failure: bool,
+        }
+        let pnp = connect(r"root\cimv2")?.raw_query::<Drive>(format!("SELECT PNPDeviceID FROM Win32_DiskDrive WHERE Index = {index}")).ok()?.into_iter().next()?.pnp?.to_lowercase();
+        let all = connect(r"root\wmi")?.raw_query::<Status>("SELECT InstanceName, PredictFailure FROM MSStorageDriver_FailurePredictStatus").ok()?;
+        all.into_iter().find(|s| s.instance_name.to_lowercase().starts_with(&pnp)).map(|s| s.predict_failure)
+    }
+
+    /// Journal système, 30 jours : erreurs et avertissements des pilotes de stockage.
+    fn events(index: u32) -> Vec<RawEvent> {
+        use windows_sys::Win32::System::EventLog::{EvtClose, EvtNext, EvtQuery, EvtQueryChannelPath, EvtQueryReverseDirection, EvtRender, EvtRenderEventXml};
+        let providers = EVENT_PROVIDERS.iter().map(|p| format!("@Name='{p}'")).collect::<Vec<_>>().join(" or ");
+        // 30 jours en millisecondes ; niveaux 1 à 3 (critique, erreur, avertissement).
+        let xpath = format!("*[System[Provider[{providers}] and (Level=1 or Level=2 or Level=3) and TimeCreated[timediff(@SystemTime) <= 2592000000]]]");
+        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let (channel, query) = (wide("System"), wide(&xpath));
+        let mut entries = Vec::new();
+        // SAFETY : poignées Evt fermées après usage ; tampons de rendu dimensionnés par
+        // l'appel précédent (taille renvoyée en octets).
+        unsafe {
+            let q = EvtQuery(0, channel.as_ptr(), query.as_ptr(), EvtQueryChannelPath | EvtQueryReverseDirection);
+            if q == 0 {
+                return Vec::new();
+            }
+            let mut batch = [0isize; 64];
+            'read: while entries.len() < 1000 {
+                let mut got = 0u32;
+                if EvtNext(q, batch.len() as u32, batch.as_mut_ptr(), 0, 0, &mut got) == 0 || got == 0 {
+                    break;
+                }
+                for &h in &batch[..got as usize] {
+                    let (mut used, mut props) = (0u32, 0u32);
+                    EvtRender(0, h, EvtRenderEventXml, 0, std::ptr::null_mut(), &mut used, &mut props);
+                    let mut buf = vec![0u16; used as usize / 2 + 1];
+                    let ok = EvtRender(0, h, EvtRenderEventXml, (buf.len() * 2) as u32, buf.as_mut_ptr().cast(), &mut used, &mut props) != 0;
+                    EvtClose(h);
+                    if !ok {
+                        continue;
+                    }
+                    let xml = String::from_utf16_lossy(&buf[..(used as usize / 2).saturating_sub(1)]);
+                    if let Some((provider, id, when)) = event_fields(&xml) {
+                        if provider != "disk" || names_disk(&xml, index) {
+                            entries.push((provider, id, local_time(&when)));
+                        }
+                    }
+                    if entries.len() >= 1000 {
+                        break 'read;
+                    }
+                }
+            }
+            EvtClose(q);
+        }
+        group_events(&entries)
+    }
+}
+
 #[cfg(not(windows))]
 pub fn query(_index: u32) -> Option<WinHealth> {
     None
@@ -210,6 +470,53 @@ pub fn query(_index: u32) -> Option<WinHealth> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn journal_entries_are_read_and_matched_to_the_right_disk() {
+        let xml = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='disk'/><EventID Qualifiers='49156'>7</EventID><Level>2</Level><TimeCreated SystemTime='2026-11-20T09:00:00.1234567Z'/></System><EventData><Data>\\Device\\Harddisk1\\DR1</Data></EventData></Event>";
+        let (p, id, when) = event_fields(xml).unwrap();
+        assert_eq!((p.as_str(), id), ("disk", 7));
+        assert!(when.starts_with("2026-11-20T09:00"));
+        assert!(names_disk(xml, 1));
+        assert!(!names_disk(xml, 10) && !names_disk(xml, 0));
+        assert!(!names_disk("Harddisk10\\DR10", 1));
+        let g = group_events(&[("disk".into(), 7, "2026-11-20 10:00".into()), ("disk".into(), 7, "2026-11-21 08:00".into()), ("Ntfs".into(), 137, "x".into())]);
+        assert_eq!(g.len(), 2);
+        assert_eq!((g[0].count, g[0].last.as_str()), (2, "2026-11-21 08:00"));
+    }
+
+    /// Lecture réelle du disque 0 (sans droits : compteurs absents). Affiche ce que
+    /// Windows renvoie ; `cargo test real_windows_disk -- --ignored --nocapture`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn real_windows_disk() {
+        // Hors administrateur : relance de ce même test en administrateur (une demande
+        // UAC), qui écrit ce qu'il lit dans un fichier ; les compteurs y sont présents.
+        let out = std::env::temp_dir().join("rusty_smart_real_disk.txt");
+        if !rusty_core::elevate::is_elevated() && std::env::var("RUSTY_SMART_ELEVATED_TEST").is_ok() {
+            let _ = std::fs::remove_file(&out);
+            let args = ["windows_health::tests::real_windows_disk", "--ignored", "--exact", "--nocapture"].map(String::from);
+            let r = rusty_core::elevate::run_elevated_and_wait(&args);
+            eprintln!("élevé : {r:?}\n{}", std::fs::read_to_string(&out).unwrap_or_default());
+            return;
+        }
+        let h = native::read(0).expect("disque 0");
+        if rusty_core::elevate::is_elevated() {
+            let _ = std::fs::write(&out, format!("{h:#?}"));
+        }
+        eprintln!("{h:#?}");
+        assert!(h.name.is_some() && h.health.is_some() && h.bus.is_some());
+        eprintln!("Intel RST : {}", intel_rst_present());
+    }
+
+    #[test]
+    fn wmi_numbers_get_windows_names() {
+        assert_eq!(bus_name(17), "NVMe");
+        assert_eq!(media_name(4), "SSD");
+        assert_eq!(health_name(0), "Healthy");
+        assert_eq!(operational_name(2), "OK");
+    }
 
     #[test]
     fn drive_names_map_to_windows_numbers() {
