@@ -1,0 +1,583 @@
+format: 1
+name: "Rusty Smart"
+description: "Check the health of every disk (SATA, NVMe, USB)"
+style:
+  name: "Rusty Suite"
+  colors:
+    window: "#0b1120"
+    panel: "#111827"
+    raised: "#1a2333"
+    border: "#263042"
+    text: "#f1f5f9"
+    text_muted: "#7f8ba0"
+    primary: "#f97316"
+    on_primary: "#ffffff"
+    accent: "#14b8a6"
+    success: "#22c55e"
+    warning: "#eab308"
+    danger: "#ef4444"
+  radius: 6.0
+  font_size: 14.0
+groups:
+  - name: "Screens"
+    color: "#60a5fa"
+pages:
+  - id: "overview"
+    title: "Overview"
+    width: 1200.0
+    height: 720.0
+    notes: "From src/ui/overview.rs (show): 3 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Smart"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 638.0
+        items:
+          - "Overview"
+          - "Details"
+          - "Self-tests"
+          - "Memory cards"
+          - "Report"
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Overview"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 694.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "intro"
+        kind: "text"
+        x: 244.0
+        y: 112.0
+        w: 932.0
+        h: 17.0
+        text: "Health of each disk read from its SMART data. Open a disk for every detail."
+        variant: "caption"
+      - id: "card"
+        kind: "card"
+        x: 244.0
+        y: 135.0
+        w: 932.0
+        h: 68.0
+      - id: "open"
+        kind: "button"
+        x: 260.0
+        y: 151.0
+        w: 96.0
+        h: 32.0
+        text: "Details"
+        variant: "secondary"
+  - id: "details"
+    title: "Details"
+    width: 1200.0
+    height: 1101.0
+    notes: "From src/ui/details.rs (show): 14 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Smart"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 1019.0
+        items:
+          - "Overview"
+          - "Details"
+          - "Self-tests"
+          - "Memory cards"
+          - "Report"
+        value: 1.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Details"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 1075.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "card"
+        kind: "card"
+        x: 244.0
+        y: 112.0
+        w: 932.0
+        h: 60.0
+      - id: "card_2"
+        kind: "card"
+        x: 244.0
+        y: 144.0
+        w: 932.0
+        h: 186.0
+      - id: "table"
+        kind: "table"
+        x: 260.0
+        y: 160.0
+        w: 900.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "card_3"
+        kind: "card"
+        x: 244.0
+        y: 334.0
+        w: 932.0
+        h: 186.0
+      - id: "table_2"
+        kind: "table"
+        x: 260.0
+        y: 350.0
+        w: 900.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "card_4"
+        kind: "card"
+        x: 244.0
+        y: 524.0
+        w: 932.0
+        h: 301.0
+      - id: "table_3"
+        kind: "table"
+        x: 260.0
+        y: 540.0
+        w: 900.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "events_none"
+        kind: "text"
+        x: 260.0
+        y: 698.0
+        w: 900.0
+        h: 20.0
+        text: "No disk error in the log."
+        variant: "body"
+      - id: "event_line"
+        kind: "text"
+        x: 260.0
+        y: 724.0
+        w: 900.0
+        h: 20.0
+        text: "{count} × {kind} (last: {last})"
+        variant: "body"
+      - id: "events_help"
+        kind: "text"
+        x: 260.0
+        y: 750.0
+        w: 900.0
+        h: 17.0
+        text: "« System » entries of the storage drivers (disk, stornvme, Intel RST, Ntfs); a single message is not necessarily serious, repetition is."
+        variant: "caption"
+      - id: "attributes_help"
+        kind: "text"
+        x: 260.0
+        y: 773.0
+        w: 900.0
+        h: 34.0
+        text: "Value, worst and threshold are normalized by the maker (higher is better); the raw value is the real counter. A value at or below its threshold announces a failure."
+        variant: "caption"
+      - id: "card_5"
+        kind: "card"
+        x: 244.0
+        y: 829.0
+        w: 932.0
+        h: 186.0
+      - id: "table_4"
+        kind: "table"
+        x: 260.0
+        y: 845.0
+        w: 900.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "card_6"
+        kind: "card"
+        x: 244.0
+        y: 1019.0
+        w: 932.0
+        h: 60.0
+  - id: "self_tests"
+    title: "Self-tests"
+    width: 1200.0
+    height: 720.0
+    notes: "From src/ui/selftest.rs (show): 9 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Smart"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 638.0
+        items:
+          - "Overview"
+          - "Details"
+          - "Self-tests"
+          - "Memory cards"
+          - "Report"
+        value: 2.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Self-tests"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 694.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "intro"
+        kind: "text"
+        x: 244.0
+        y: 112.0
+        w: 932.0
+        h: 17.0
+        text: "The disk runs the test by itself; you can keep using the computer. The progress is refreshed automatically."
+        variant: "caption"
+      - id: "unavailable"
+        kind: "banner"
+        x: 244.0
+        y: 135.0
+        w: 932.0
+        h: 48.0
+        text: "Choose a disk that could be read."
+        variant: "info"
+      - id: "progress"
+        kind: "progress"
+        x: 244.0
+        y: 191.0
+        w: 360.0
+        h: 12.0
+        value: 0.4
+      - id: "card"
+        kind: "card"
+        x: 244.0
+        y: 213.0
+        w: 932.0
+        h: 119.0
+      - id: "short"
+        kind: "toggle"
+        x: 260.0
+        y: 229.0
+        w: 900.0
+        h: 28.0
+        text: "Short test"
+      - id: "long"
+        kind: "toggle"
+        x: 260.0
+        y: 263.0
+        w: 900.0
+        h: 28.0
+        text: "Long test"
+      - id: "log_empty"
+        kind: "text"
+        x: 260.0
+        y: 297.0
+        w: 900.0
+        h: 17.0
+        text: "No self-test recorded on this disk."
+        variant: "caption"
+      - id: "card_2"
+        kind: "card"
+        x: 244.0
+        y: 336.0
+        w: 932.0
+        h: 186.0
+      - id: "table"
+        kind: "table"
+        x: 260.0
+        y: 352.0
+        w: 900.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+  - id: "memory_cards"
+    title: "Memory cards"
+    width: 1200.0
+    height: 750.0
+    notes: "From src/ui/media.rs (show): 11 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Smart"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 668.0
+        items:
+          - "Overview"
+          - "Details"
+          - "Self-tests"
+          - "Memory cards"
+          - "Report"
+        value: 3.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Memory cards"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 724.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "intro"
+        kind: "text"
+        x: 244.0
+        y: 112.0
+        w: 932.0
+        h: 34.0
+        text: "CompactFlash, SD cards and USB sticks: most do not report SMART data. Their condition is checked by reading back the whole memory, without changing anything on the card."
+        variant: "caption"
+      - id: "title"
+        kind: "banner"
+        x: 244.0
+        y: 152.0
+        w: 932.0
+        h: 48.0
+        text: "Administrator rights needed"
+        variant: "warning"
+      - id: "relaunch"
+        kind: "button"
+        x: 244.0
+        y: 208.0
+        w: 208.0
+        h: 32.0
+        text: "Restart as administrator"
+        variant: "primary"
+      - id: "progress"
+        kind: "progress"
+        x: 244.0
+        y: 248.0
+        w: 360.0
+        h: 12.0
+        value: 0.4
+      - id: "err_admin"
+        kind: "banner"
+        x: 244.0
+        y: 270.0
+        w: 932.0
+        h: 48.0
+        text: "Access to the card denied"
+        variant: "error"
+      - id: "err_open"
+        kind: "banner"
+        x: 244.0
+        y: 326.0
+        w: 932.0
+        h: 48.0
+        text: "The card could not be opened"
+        variant: "error"
+      - id: "card"
+        kind: "card"
+        x: 244.0
+        y: 382.0
+        w: 932.0
+        h: 282.0
+      - id: "table"
+        kind: "table"
+        x: 260.0
+        y: 398.0
+        w: 900.0
+        h: 150.0
+        items:
+          - "Name"
+          - "Value"
+      - id: "refresh"
+        kind: "icon_button"
+        x: 260.0
+        y: 556.0
+        w: 32.0
+        h: 32.0
+        action: "Search for media"
+      - id: "none"
+        kind: "banner"
+        x: 260.0
+        y: 596.0
+        w: 900.0
+        h: 48.0
+        text: "No removable media found"
+        variant: "info"
+      - id: "card_2"
+        kind: "card"
+        x: 244.0
+        y: 668.0
+        w: 932.0
+        h: 60.0
+  - id: "report"
+    title: "Report"
+    width: 1200.0
+    height: 720.0
+    notes: "From src/ui/report_page.rs (show): 11 components in code order; panels placed where the code puts them. Sizes are approximate."
+    group: "Screens"
+    elements:
+      - id: "header"
+        kind: "header"
+        x: 0.0
+        y: 0.0
+        w: 1200.0
+        h: 56.0
+        text: "Rusty Smart"
+      - id: "menu"
+        kind: "sidebar"
+        x: 0.0
+        y: 56.0
+        w: 220.0
+        h: 638.0
+        items:
+          - "Overview"
+          - "Details"
+          - "Self-tests"
+          - "Memory cards"
+          - "Report"
+        value: 4.0
+      - id: "toolbar"
+        kind: "toolbar"
+        x: 220.0
+        y: 56.0
+        w: 980.0
+        h: 44.0
+        text: "Report"
+      - id: "status"
+        kind: "status_bar"
+        x: 0.0
+        y: 694.0
+        w: 1200.0
+        h: 26.0
+        text: "Ready"
+      - id: "intro"
+        kind: "text"
+        x: 244.0
+        y: 112.0
+        w: 932.0
+        h: 17.0
+        text: "A summary of every disk to keep or send for support."
+        variant: "caption"
+      - id: "nothing"
+        kind: "banner"
+        x: 244.0
+        y: 135.0
+        w: 932.0
+        h: 48.0
+        text: "No readable disk to report."
+        variant: "info"
+      - id: "card"
+        kind: "card"
+        x: 244.0
+        y: 191.0
+        w: 932.0
+        h: 62.0
+      - id: "include_serial"
+        kind: "toggle"
+        x: 260.0
+        y: 207.0
+        w: 900.0
+        h: 28.0
+        text: "Include serial numbers"
+      - id: "card_2"
+        kind: "card"
+        x: 244.0
+        y: 257.0
+        w: 932.0
+        h: 102.0
+      - id: "pdf_include_serial"
+        kind: "toggle"
+        x: 260.0
+        y: 273.0
+        w: 900.0
+        h: 28.0
+        text: "Include the serial number"
+      - id: "export_pdf"
+        kind: "button"
+        x: 260.0
+        y: 307.0
+        w: 103.0
+        h: 32.0
+        text: "Export PDF"
+        variant: "primary"
+      - id: "export_md"
+        kind: "button"
+        x: 371.0
+        y: 307.0
+        w: 140.0
+        h: 32.0
+        text: "Export Markdown"
+        variant: "secondary"
+      - id: "export_json"
+        kind: "button"
+        x: 520.0
+        y: 307.0
+        w: 110.0
+        h: 32.0
+        text: "Export JSON"
+        variant: "secondary"
+      - id: "copy"
+        kind: "button"
+        x: 638.0
+        y: 307.0
+        w: 96.0
+        h: 32.0
+        text: "Copy"
+        variant: "secondary"
+      - id: "card_3"
+        kind: "card"
+        x: 244.0
+        y: 363.0
+        w: 932.0
+        h: 60.0
